@@ -765,7 +765,7 @@ test("[Server/数据库集成] 数据库以单一基线初始化空库并对现�
             `POSTGRES_PASSWORD=${password}`,
             "-p",
             "127.0.0.1::5432",
-            "postgres:18"
+            "postgres:19"
           ],
           { timeoutMs: 120_000 }
         );

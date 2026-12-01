@@ -343,7 +343,8 @@ export class ShowPixiCard {
         this.#texture = texture;
         this.#surfaceSignature = "";
         this.#applyGeometry();
-      }
+      },
+      this.#texture === null
     );
     this.#pendingLease = pendingLease;
   }

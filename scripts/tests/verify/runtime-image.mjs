@@ -644,7 +644,7 @@ try {
       "POSTGRES_USER=imageshow",
       "--env",
       `POSTGRES_PASSWORD=${databasePassword}`,
-      "postgres:18"
+      "postgres:19"
     ],
     { timeoutMs: 3 * 60_000 }
   );

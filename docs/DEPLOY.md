@@ -128,7 +128,7 @@ docker compose up -d imageshow            # 启动应用
 
 1. 阅读新版本的 [Release 说明](https://github.com/wozsun/ImageShow/releases)，确认是否需要手动处理数据库。
 2. [备份](#备份与恢复)。
-3. 拉取新镜像并重启：
+3. 确认数据库主版本为 PostgreSQL 19。使用更早主版本的部署须先按照 [PostgreSQL 官方迁移说明](https://www.postgresql.org/docs/19/release-19.html#RELEASE-19-MIGRATION)完成数据库迁移，再拉取镜像并重启：
 
    ```bash
    docker compose pull
@@ -208,7 +208,7 @@ docker exec -it imageshow imageshow reset-password <用户名>
 
 ### 使用外部数据库或 Redis
 
-支持 PostgreSQL 18 和 Redis 8.8 及以上的 8.x 版本；Redis 版本过低时业务请求返回 `redis_unavailable`（503），容器健康检查失败，日志列出缺少的命令。一个数据库只能对应一个应用实例。示例：
+支持 PostgreSQL 19 和 Redis 8.8 及以上的 8.x 版本；Redis 版本过低时业务请求返回 `redis_unavailable`（503），容器健康检查失败，日志列出缺少的命令。一个数据库只能对应一个应用实例。示例：
 
 ```bash
 docker run -d --name imageshow --restart unless-stopped \

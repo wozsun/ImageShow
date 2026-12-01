@@ -784,7 +784,7 @@ export function ErrorsSection({ data }: { data: AnalyticsErrorsDto }) {
           empty="没有图片加载失败"
           rows={data.image_failures.map((row) => ({ key: row.page, label: pageLabels[row.page], value: row.count }))}
         />
-        <p className="analytics-note">画廊缩略图与展映图片加载失败的次数：画廊每次加载失败都计入，展映同一图片在一次浏览中只计一次。</p>
+        <p className="analytics-note">画廊缩略图每次加载失败都计入。展映中，多张卡片或预取共用同一图片地址时，同一轮加载失败只计一次。重试后仍然失败会再计一次。</p>
       </Card>
       <Card title="采集丢弃">
         <ShareList

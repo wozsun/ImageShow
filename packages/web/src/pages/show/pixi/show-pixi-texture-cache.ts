@@ -48,6 +48,11 @@ export type ShowPixiTextureCacheOptions = {
 
 const safePixels = (value: number) => (Number.isFinite(value) ? Math.max(1, Math.round(value)) : 1);
 
+// A transport pause ends on its own after this delay, doubling while failures
+// continue, up to the maximum.
+const transportRetryInitialMs = 2_000;
+const transportRetryMaximumMs = 60_000;
+
 // The full mip chain costs at most 1 + 1/4 + 1/16 + ... = 4/3 texels.
 const mipmappedPixels = (basePixels: number, generateMipmaps: boolean) =>
   generateMipmaps
@@ -194,7 +199,11 @@ export class ShowPixiTextureCache {
   readonly #failedUrls = new Map<string, boolean>();
   readonly #availabilityListeners = new Map<() => void, { url: string; revision: number }>();
   readonly #originTransportFailures = new Map<string, number>();
-  readonly #queue = new Set<TextureEntry>();
+  // A card that shows only its placeholder needs any texture before cards
+  // that already show one need another size, so its loads go first. Each
+  // queue keeps request order.
+  readonly #placeholderQueue = new Set<TextureEntry>();
+  readonly #replacementQueue = new Set<TextureEntry>();
   readonly #options: ShowPixiTextureCacheOptions;
   readonly #maximumFailedUrls: number;
   // Prefetched downloads, like loading leases, end only with the whole cache.
@@ -214,6 +223,8 @@ export class ShowPixiTextureCache {
   #availabilityRevision = 0;
   #sourceBytes = 0;
   #sourceHits = 0;
+  #transportRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  #transportRetryDelayMs = transportRetryInitialMs;
 
   constructor(options: ShowPixiTextureCacheOptions) {
     this.#options = {
@@ -230,10 +241,12 @@ export class ShowPixiTextureCache {
     this.#maximumFailedUrls = Math.max(1_024, this.#options.maximumEntries);
   }
 
+  /** placeholderShown: the requesting card shows no texture yet, so this load goes first. */
   acquire(
     url: string,
     requestedLod: ShowPixiTextureLod,
-    listener: TextureListener
+    listener: TextureListener,
+    placeholderShown = false
   ): ShowPixiTextureLease {
     if (this.#destroyed || !url) {
       return this.#reject(listener, false);
@@ -241,14 +254,12 @@ export class ShowPixiTextureCache {
     url = this.#resourceUrl(url);
     const lod = normalizedLod(requestedLod);
     const key = `${url}\n${lod.pixelWidth}x${lod.pixelHeight}`;
-    if (this.#isBlocked(url)) {
-      if (this.#failedUrls.has(url)) this.#touchFailedUrl(url);
-      // Every blocked URL can recover on an explicit successful image load;
-      // HTTP/decode failures still stay blocked on ordinary online events.
-      return this.#reject(listener, true);
-    }
     let entry = this.#entries.get(key);
     if (!entry) {
+      if (this.#isBlocked(url)) {
+        if (this.#failedUrls.has(url)) this.#touchFailedUrl(url);
+        return this.#reject(listener, true);
+      }
       const reservation = Math.min(
         this.#options.maximumPixels,
         mipmappedPixels(
@@ -282,8 +293,16 @@ export class ShowPixiTextureCache {
         touchedAt: performance.now()
       };
       this.#entries.set(key, entry);
-      this.#queue.add(entry);
       this.#reservedPixels += reservation;
+    }
+    if (entry.state === "queued") {
+      if (placeholderShown) {
+        // A queued replacement that a blank card now also waits for moves up.
+        this.#replacementQueue.delete(entry);
+        this.#placeholderQueue.add(entry);
+      } else if (!this.#placeholderQueue.has(entry)) {
+        this.#replacementQueue.add(entry);
+      }
     }
     entry.references += 1;
     entry.touchedAt = performance.now();
@@ -420,6 +439,8 @@ export class ShowPixiTextureCache {
 
   resumeTransportRequests() {
     if (this.#destroyed) return;
+    if (this.#transportRetryTimer !== null) clearTimeout(this.#transportRetryTimer);
+    this.#transportRetryTimer = null;
     this.#blockedOrigins.clear();
     this.#originTransportFailures.clear();
     for (const [url, transportFailure] of this.#failedUrls) {
@@ -466,7 +487,7 @@ export class ShowPixiTextureCache {
     return {
       entries: this.#entries.size,
       ready,
-      queued: this.#queue.size,
+      queued: this.#placeholderQueue.size + this.#replacementQueue.size,
       inFlight: this.#inFlight,
       referenced,
       reservedPixels: this.#reservedPixels,
@@ -490,7 +511,10 @@ export class ShowPixiTextureCache {
     this.#prefetchRequest = [];
     this.#prefetchUrls = [];
     this.#prefetched.clear();
-    this.#queue.clear();
+    if (this.#transportRetryTimer !== null) clearTimeout(this.#transportRetryTimer);
+    this.#transportRetryTimer = null;
+    this.#placeholderQueue.clear();
+    this.#replacementQueue.clear();
     for (const entry of this.#entries.values()) {
       entry.controller?.abort(new DOMException("Pixi 纹理缓存已卸载", "AbortError"));
       entry.listeners.clear();
@@ -525,9 +549,10 @@ export class ShowPixiTextureCache {
   #pump() {
     while (!this.#destroyed
       && this.#inFlight < this.#options.maximumInFlight
-      && this.#queue.size) {
-      const entry = this.#queue.values().next().value!;
-      this.#queue.delete(entry);
+      && (this.#placeholderQueue.size || this.#replacementQueue.size)) {
+      const queue = this.#placeholderQueue.size ? this.#placeholderQueue : this.#replacementQueue;
+      const entry = queue.values().next().value!;
+      queue.delete(entry);
       if (this.#isBlocked(entry.url)) {
         this.#discardFailedEntry(entry, { countFailure: false });
         continue;
@@ -596,7 +621,8 @@ export class ShowPixiTextureCache {
     for (const { url, cached } of this.#keptPrefix()) {
       if (
         this.#destroyed ||
-        this.#queue.size ||
+        this.#placeholderQueue.size ||
+        this.#replacementQueue.size ||
         this.#inFlight + this.#prefetchInFlight >= this.#options.maximumInFlight
       )
         return;
@@ -650,7 +676,10 @@ export class ShowPixiTextureCache {
           this.#sourceBytes += blob.size;
         }
         // A completed download shows the origin is reachable again.
-        if (!this.#destroyed) this.#originTransportFailures.delete(this.#origin(url));
+        if (!this.#destroyed) {
+          this.#originTransportFailures.delete(this.#origin(url));
+          this.#transportRetryDelayMs = transportRetryInitialMs;
+        }
         return blob;
       })
       .catch((error: unknown) => {
@@ -717,7 +746,8 @@ export class ShowPixiTextureCache {
 
   #evict(entry: TextureEntry) {
     // FIFO Set supports immediate removal even while all download slots hang.
-    this.#queue.delete(entry);
+    this.#placeholderQueue.delete(entry);
+    this.#replacementQueue.delete(entry);
     this.#entries.delete(entry.key);
     this.#reservedPixels -= entry.reservedPixels;
     entry.listeners.clear();
@@ -795,8 +825,9 @@ export class ShowPixiTextureCache {
     queueMicrotask(() => {
       this.#availabilityScheduled = false;
       if (this.#destroyed) return;
-      // A card owns at most one cancellable wait. Release/online events wake
-      // waiters once; unavailable requests never poll the network or ticker.
+      // A card owns at most one cancellable wait. Release, transport recovery
+      // and online events wake waiters once; a waiting card never polls the
+      // network or ticker itself.
       for (const [listener, wait] of [...this.#availabilityListeners]) {
         if (
           this.#availabilityListeners.get(listener) !== wait ||
@@ -813,11 +844,16 @@ export class ShowPixiTextureCache {
   }
 
   #isBlocked(url: string) {
+    // Downloaded bytes need no network: a paused origin holds back only the
+    // URLs still to be downloaded. Failed URLs keep no bytes.
     return this.#failedUrls.has(url)
-      || this.#blockedOrigins.has(this.#origin(url));
+      || (this.#blockedOrigins.has(this.#origin(url))
+        && !this.#sources.has(url)
+        && !this.#sourceRequests.has(url));
   }
 
   #recordTransportFailure(url: string) {
+    this.#scheduleTransportRetry();
     const origin = this.#origin(url);
     const failures = (this.#originTransportFailures.get(origin) ?? 0) + 1;
     if (failures < 3) {
@@ -832,6 +868,24 @@ export class ShowPixiTextureCache {
       if (oldest === undefined) break;
       this.#blockedOrigins.delete(oldest);
     }
+  }
+
+  /**
+   * Transport failures while the browser stays online (a reset connection,
+   * a timeout) bring no online event, and paused playback may never resume:
+   * the cards that were loading at that moment would keep their placeholders
+   * until they turned away. One timer lifts the pause instead, so a
+   * continuing outage costs one round of requests per delay rather than
+   * retries on every frame.
+   */
+  #scheduleTransportRetry() {
+    if (this.#transportRetryTimer !== null) return;
+    const delayMs = this.#transportRetryDelayMs;
+    this.#transportRetryDelayMs = Math.min(transportRetryMaximumMs, delayMs * 2);
+    this.#transportRetryTimer = setTimeout(() => {
+      this.#transportRetryTimer = null;
+      this.resumeTransportRequests();
+    }, delayMs);
   }
 
   #resourceUrl(url: string) {

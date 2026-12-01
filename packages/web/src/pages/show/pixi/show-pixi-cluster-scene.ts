@@ -1629,7 +1629,8 @@ export class ShowPixiClusterScene implements ShowPixiSceneController {
 
   /** 低频协调：按需创建 / 回收卡片、分配贴图档位、发布键盘与读屏代理。 */
   #reconcile() {
-    // 贴图按卡片创建的先后排队：当前星团最先，其余从屏幕中间靠前的星团往两边、再往后。
+    // 贴图按请求的先后排队（还没有贴图的卡片排在换档之前）：当前星团最先，其余从屏幕中间靠前的
+    // 星团往两边、再往后；每个星团里画面内的卡片在前，视口外预备的在后。
     const front = this.#frontPoint();
     const distance = (cluster: ClusterState) =>
       cluster === this.#activeCluster
@@ -1648,12 +1649,14 @@ export class ShowPixiClusterScene implements ShowPixiSceneController {
         (this.#returning || this.#activeCluster !== null) &&
         cluster !== this.#activeCluster &&
         !this.#focusedSinceOverview.has(cluster);
+      const prepared: SlotState[] = [];
       for (const slot of cluster.slots) {
         if (slot.resident && background && slot.card) retained.push(slot);
-        else if (slot.resident) drawn.push(slot);
+        else if (slot.resident) (slot.drawn ? drawn : prepared).push(slot);
         // 看不见的槽位不持有卡片与贴图租约；转回来时重新创建。
         else if (slot.card && !slot.card.isInteractionActive) this.#releaseSlot(slot);
       }
+      drawn.push(...prepared);
     }
     const lods = this.#textureCache.fitResidentLods(
       drawn.map((slot) => ({

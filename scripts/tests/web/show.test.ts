@@ -296,6 +296,7 @@ function floatCardPositions(scene: ShowPixiFloatScene) {
 }
 type TextureRecoveryHarnessOptions = {
   maximumEntries?: number;
+  maximumSourceBytes?: number;
   maximumPixels?: number;
   maximumUnreferenced?: number;
   maximumInFlight?: number;
@@ -306,6 +307,7 @@ async function createTextureRecoveryHarness(
   t: TestContext,
   {
     maximumEntries = 1,
+    maximumSourceBytes = 32 * 1_024 * 1_024,
     maximumPixels = maximumEntries * 128 * 128,
     maximumUnreferenced = 0,
     maximumInFlight = 1,
@@ -359,7 +361,7 @@ async function createTextureRecoveryHarness(
     maximumPixels,
     maximumInFlight,
     maximumUnreferenced,
-    maximumSourceBytes: 32 * 1_024 * 1_024,
+    maximumSourceBytes,
     generateMipmaps
   });
   const cards: InstanceType<typeof ShowPixiCard>[] = [];
@@ -2109,7 +2111,7 @@ test("[Web/展映] 同步释放与拒绝交错时补发错过的容量变化，�
 });
 
 for (const phase of ["headers", "body"] as const) {
-  test(`[Web/展映] 挂起纹理读取超时释放槽位，显式恢复可重试且销毁不记故障 / ${phase}`, async (t) => {
+  test(`[Web/展映] 挂起纹理读取超时释放槽位，退避到期自动恢复且销毁不记故障 / ${phase}`, async (t) => {
     const clock = installControlledClock(t, window, {
       includeGlobalTimers: true,
       includeDateNow: false
@@ -2162,13 +2164,15 @@ for (const phase of ["headers", "body"] as const) {
     assert.equal(reads, 3);
     assert.ok(signals.every((signal) => signal.aborted && signal.reason.name === "TimeoutError"));
     assert.equal(h.cache.stats().failures, 2);
-    assert.equal(clock.pendingCount(), 0);
     recovered = true;
     const retry = h.card("hung-first");
-    h.cache.resumeTransportRequests();
+    await clock.advanceBy(1_999);
+    assert.equal(reads, 3, "退避期间等待的卡片不重新下载");
+    await clock.advanceBy(1);
     await h.flush();
     assert.equal(retry.isTextureReady, true, "读取超时归入可恢复传输失败");
     assert.equal(reads, 4, "已销毁的第二张卡片不再请求");
+    assert.equal(clock.pendingCount(), 0, "恢复后没有遗留计时器");
     recovered = false;
     h.card("hung-destroy");
     h.cache.destroy();
@@ -2332,6 +2336,27 @@ test("[Web/展映] 纹理恢复按浏览器资源 URL 匹配，域名大小写�
     "预取失败与纹理加载共用失败记录，换一份列表或创建卡片都不再下载"
   );
 });
+test("[Web/展映] 来源暂停时复用已就绪纹理，即使压缩字节已经淘汰", async (t) => {
+  const h = await createTextureRecoveryHarness(t, { maximumEntries: 6, maximumSourceBytes: 5 });
+  const original = h.card("ready");
+  await h.flush();
+  h.card("more-recent");
+  await h.flush();
+  assert.equal(original.isTextureReady, true);
+  assert.equal(h.cache.stats().sourceEntries, 1);
+  h.setOffline(true);
+  for (let i = 0; i < 3; i++) {
+    h.card(`unreachable-${i}`);
+    await h.flush();
+  }
+  const held = h.card("held");
+  const duplicate = h.card("ready");
+  await h.flush();
+  assert.equal(held.isTextureReady, false);
+  assert.equal(duplicate.isTextureReady, true);
+  assert.equal(h.requests.length, 5, "相同贴图直接复用，新地址继续等待来源恢复");
+});
+
 test("[Web/展映] 图片成功信号解除来源暂停，CORS 仍失败时再次暂停且回收后不唤醒", async (t) => {
   const h = await createTextureRecoveryHarness(t, { maximumEntries: 6 });
   h.setOffline(true);
