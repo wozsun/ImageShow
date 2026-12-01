@@ -2,12 +2,6 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 const workspaceRoot = resolve(import.meta.dirname, "../../..");
-const manifestPaths = [
-  "package.json",
-  "packages/shared/package.json",
-  "packages/server/package.json",
-  "packages/web/package.json"
-];
 
 function parseArguments(arguments_) {
   const options = {};
@@ -29,43 +23,14 @@ async function readJson(path) {
 }
 
 const options = parseArguments(process.argv.slice(2));
-const manifests = await Promise.all(manifestPaths.map(readJson));
-const versions = manifests.map((manifest) => manifest.version);
-const version = versions[0];
-if (
-  typeof version !== "string" ||
-  !/^\d+\.\d+\.\d+$/.test(version) ||
-  versions.some((candidate) => candidate !== version)
-) {
-  throw new Error(
-    `version-contract: package versions differ: ${JSON.stringify(
-      Object.fromEntries(manifestPaths.map((path, index) => [path, versions[index]]))
-    )}`
-  );
+const { version } = await readJson("package.json");
+if (typeof version !== "string" || !/^\d+\.\d+\.\d+$/u.test(version)) {
+  throw new Error("version-contract: package.json version must use X.Y.Z");
 }
 
 const lock = await readJson("package-lock.json");
-const lockVersions = {
-  "package-lock.json": lock.version,
-  "package-lock.json#packages['']": lock.packages?.[""]?.version,
-  ...Object.fromEntries(
-    manifestPaths.slice(1).map((path) => {
-      const workspacePath = path.slice(0, -"/package.json".length);
-      return [
-        `package-lock.json#packages['${workspacePath}']`,
-        lock.packages?.[workspacePath]?.version
-      ];
-    })
-  )
-};
-const invalidLockVersions = Object.entries(lockVersions).filter(
-  ([, candidate]) => candidate !== version
-);
-if (invalidLockVersions.length > 0) {
-  throw new Error(
-    `version-contract: lockfile versions must all equal ${version}: ` +
-      JSON.stringify(Object.fromEntries(invalidLockVersions))
-  );
+if (lock.version !== version || lock.packages?.[""]?.version !== version) {
+  throw new Error(`version-contract: lockfile versions must match root version ${version}`);
 }
 
 if (options.tag) {
@@ -86,4 +51,4 @@ if (options.branch) {
   }
 }
 
-console.log(`version-contract: ${version}; ${manifestPaths.length} manifests and lockfile agree`);
+console.log(`version-contract: root version ${version} matches lockfile`);

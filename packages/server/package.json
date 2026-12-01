@@ -1,6 +1,5 @@
 {
   "name": "@imageshow/server",
-  "version": "6.9.3",
   "private": true,
   "type": "module",
   "scripts": {

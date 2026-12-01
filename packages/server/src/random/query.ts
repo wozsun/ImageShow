@@ -17,6 +17,7 @@ import {
   type RandomMethod
 } from "@imageshow/shared/browser";
 import { apiErrorResponse } from "../core/http/responses.ts";
+import { expandRandomTimeVariables } from "./time-variables.ts";
 
 export const randomDevices = ["pc", "mb"] as const;
 export const randomBrightnesses = ["dark", "light"] as const;
@@ -419,9 +420,10 @@ export function parseRandomQuery(
     );
   }
 
-  const query = url.searchParams;
-  const queryError = invalidQueryParameters(query);
+  const queryError = invalidQueryParameters(url.searchParams);
   if (queryError) return queryError;
+  const query = expandRandomTimeVariables(url.searchParams);
+  if (query instanceof Response) return query;
 
   // Blank values of optional parameters mean "not provided"; seed, id and group stay invalid.
   const explicitMode = singleQueryValue(query, "mode")?.trim().toLowerCase() || null;

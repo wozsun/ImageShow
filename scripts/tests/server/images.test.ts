@@ -2337,10 +2337,10 @@ test("[Server/图片] 随机图查询以 auto 归一缺省设备并接受完整�
     assert.equal((result as Response).status, 400, search);
   }
 });
-test("[Server/图片] 固定 seed 保留 Unicode 原值并支持 JSON 数量与组合参数", () => {
+test("[Server/图片] 固定 seed 保留 Unicode 原值并支持 JSON 数量与组合参数", (t) => {
   const parse = (search: string) =>
     parseRandomQuery(new URL(`https://img.example.com/random?${search}`), "redirect");
-  for (const seed of ["wallpaper", "Wallpaper", "  wallpaper  ", "2026-09-15", "图😀".repeat(64)]) {
+  for (const seed of ["wallpaper", "Wallpaper", "  wallpaper  ", "2026-09-15", "literal}}", "图😀".repeat(64)]) {
     for (const mode of ["proxy", "redirect", "json"]) {
       const result = parse(new URLSearchParams({ seed, mode }).toString());
       assert.ok(!(result instanceof Response));
@@ -2352,6 +2352,21 @@ test("[Server/图片] 固定 seed 保留 Unicode 原值并支持 JSON 数量与�
   const ordinary = parse("");
   assert.ok(!(ordinary instanceof Response));
   assert.equal(ordinary.seed, null);
+  const previousZone = process.env.TZ;
+  process.env.TZ = "Asia/Jakarta";
+  t.after(() => {
+    if (previousZone === undefined) delete process.env.TZ;
+    else process.env.TZ = previousZone;
+  });
+  // In Jakarta this instant is Jan 1, still in the previous ISO week-year.
+  const instant = Temporal.Instant.from("2026-12-31T17:00:00Z");
+  t.mock.method(Temporal.Now, "plainDateISO", (zone: string = "UTC") =>
+    instant.toZonedDateTimeISO(zone).toPlainDate()
+  );
+  const timed = parse("tag=all:{{year}},wallpaper&tag=!week-{{week}}&seed=home-%7B%7Bdate%7D%7D");
+  const literal = parse("tag=all:2027,wallpaper&tag=!week-2026-w53&seed=home-2027-01-01");
+  assert.ok(!(literal instanceof Response));
+  assert.deepEqual(timed, literal);
   for (const limit of [1, 2, 100, 101, 500, 501]) {
     const explicit = parse(`seed=fixed&mode=json&limit=${limit}`);
     assert.ok(!(explicit instanceof Response));
@@ -2373,6 +2388,11 @@ test("[Server/图片] 固定 seed 保留 Unicode 原值并支持 JSON 数量与�
     assert.equal(result.seed, "a", search);
   }
   for (const search of [
+    "seed={{Date}}",
+    "tag={{month}}",
+    "seed={{date}",
+    "seed={{{year}}}",
+    "group={{year}}",
     "seed=",
     "seed=+%20",
     "seed=%00",
