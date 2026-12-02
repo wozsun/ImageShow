@@ -123,7 +123,7 @@ function comparableSingleValue(key: string, value: string) {
  * equal after normalization count once; conflicting repeats are rejected by
  * invalidQueryParameters. A parameter given only as blanks stays blank.
  */
-function singleQueryValue(query: URLSearchParams, key: string): string | null {
+export function singleQueryValue(query: URLSearchParams, key: string): string | null {
   const values = query.getAll(key);
   return values.find((value) => value.trim()) ?? values[0] ?? null;
 }

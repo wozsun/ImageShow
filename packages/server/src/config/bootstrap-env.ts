@@ -1,6 +1,5 @@
 import { join, resolve } from "node:path";
 import { z } from "zod";
-export { runtimeConfigFromEnvironment } from "./runtime-config-environment.ts";
 
 const optionalEnvironmentString = z.preprocess(
   (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),

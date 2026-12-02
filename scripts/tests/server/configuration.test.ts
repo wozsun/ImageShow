@@ -23,8 +23,6 @@ import {
   runtimeConfigDefaults
 } from "../../../packages/server/src/config/runtime-config.ts";
 import { normalizeSchema } from "../../../packages/server/src/config/normalize-schema.ts";
-import { runtimeConfigFromEnvironment } from "../../../packages/server/src/config/bootstrap-env.ts";
-import { runtimeConfigEnvironmentBindings } from "../../../packages/server/src/config/runtime-config-environment.ts";
 import { effectiveEmbedAncestorSources } from "../../../packages/server/src/config/embed-ancestors.ts";
 import { isTrustedReferer } from "../../../packages/server/src/config/trusted-origins.ts";
 import { storageBackendLabel } from "../../../packages/server/src/storage/backends/label.ts";
@@ -83,12 +81,11 @@ test("[Server/配置] 来源白名单匹配完整 Referer 并保留协议、端�
 test("[Server/配置] 随机请求频次默认补齐并校验可配置的两档额度", () => {
   const defaults = runtimeConfigDefaults();
   const order = ["theme", "tag", "author", "brightness", "device"];
-  assert.deepEqual(runtimeConfigFromEnvironment({ SITE_RANDOM_FALLBACK_ORDER: JSON.stringify(order) })
+  assert.deepEqual(normalizeRuntimeConfig({ site: { random_fallback_order: order } })
     .site.random_fallback_order, order);
   for (const invalid of [[], [...order, "device"], ["device", ...order.slice(1)], [...order.slice(1), "null"]]) {
     const message = /须包含 device、brightness、author、tag、theme 各一次/;
     assert.throws(() => parseRuntimeConfig({ ...defaults, site: { ...defaults.site, random_fallback_order: invalid } }), message);
-    assert.throws(() => runtimeConfigFromEnvironment({ SITE_RANDOM_FALLBACK_ORDER: JSON.stringify(invalid) }), message);
   }
   assert.equal(defaults.security.random_window_seconds, 60);
   assert.equal(defaults.security.random_max_requests, 60);
@@ -117,14 +114,6 @@ test("[Server/配置] 随机请求频次默认补齐并校验可配置的两档�
       );
     }
   }
-  const seeded = runtimeConfigFromEnvironment({
-    SECURITY_RANDOM_WINDOW_SECONDS: "120",
-    SECURITY_RANDOM_MAX_REQUESTS: "90",
-    SECURITY_RANDOM_LIMIT_MAX_REQUESTS: "12"
-  });
-  assert.equal(seeded.security.random_window_seconds, 120);
-  assert.equal(seeded.security.random_max_requests, 90);
-  assert.equal(seeded.security.random_limit_max_requests, 12);
 });
 
 test("[Server/配置] 运行时配置同时支持严格保存与启动归一化", () => {
@@ -139,11 +128,9 @@ test("[Server/配置] 运行时配置同时支持严格保存与启动归一化"
   assert.equal(defaults.admin.image_page_size, 120);
   for (const value of [1, 500]) {
     assert.equal(parseRuntimeConfig({ ...defaults, site: { ...defaults.site, random_max_items: value } }).site.random_max_items, value);
-    assert.equal(runtimeConfigFromEnvironment({ SITE_RANDOM_MAX_ITEMS: String(value) }).site.random_max_items, value);
   }
   for (const value of [0, -1, 1.5, 501]) {
     assert.throws(() => parseRuntimeConfig({ ...defaults, site: { ...defaults.site, random_max_items: value } }));
-    assert.throws(() => runtimeConfigFromEnvironment({ SITE_RANDOM_MAX_ITEMS: String(value) }), /SITE_RANDOM_MAX_ITEMS/);
   }
   assert.equal(parseRuntimeConfig({ ...defaults, admin: { ...defaults.admin, image_page_size: 1000 } }).admin.image_page_size, 1000);
   assert.throws(() => parseRuntimeConfig({ ...defaults, admin: { ...defaults.admin, image_page_size: 1001 } }));
@@ -163,6 +150,38 @@ test("[Server/配置] 运行时配置同时支持严格保存与启动归一化"
       })
     );
   }
+  for (const [field, limit] of [["icp", 200], ["mps", 200], ["footer", 2000]] as const) {
+    assert.equal(normalizeRuntimeConfig({ site: { [field]: "文".repeat(limit) } }).site[field].length, limit);
+    assert.throws(() => normalizeRuntimeConfig({ site: { [field]: "文".repeat(limit + 1) } }));
+  }
+  for (const patch of [
+    { altcha: { cost: 100000, counter_range: [2000, 100000] } },
+    { altcha: { counter_range: [2000, "5000"] } },
+    { site: { show: { drift_speed: 9 } } },
+    { ingestion: { max_long_edge: 32001 } },
+    { site: { gallery: { enabled: false } } },
+    { site: { show: { mode: "grid" } } },
+    { site: { show: { density: "maximum" } } },
+    { site: { show: { order: "shuffle" } } },
+    { site: { home: { browse_target: "home" } } },
+    { weibo: { request_delay_seconds: [2] } },
+    { weibo: { request_delay_seconds: ["2", 5] } },
+    { embed: { allowed_origins: ["http://portal.example.com"] } }
+  ]) {
+    assert.throws(() => normalizeRuntimeConfig(patch));
+  }
+  for (const source of [
+    "https://cdn.example.com; script-src *",
+    "http://cdn.example.com",
+    "https://*.com",
+    "https://cdn.example.com/js/app.js?v=1",
+    "https://cdn.example.com/a,b.js"
+  ]) {
+    assert.throws(() => normalizeRuntimeConfig({ site: { script_sources: [source] } }), source);
+  }
+  assert.deepEqual(normalizeRuntimeConfig({
+    site: { script_sources: ["https://scripts.example.com/", "https://scripts.example.com", "https://static.example.org/js/./lib/../"] }
+  }).site.script_sources, ["https://scripts.example.com", "https://static.example.org/js/"]);
   // Percent-encoding lengthens a script source: the item limit applies to the
   // stored form, so every accepted value parses again on save and startup.
   const encodedScript = (characters: number) =>
@@ -529,238 +548,7 @@ test("[Server/配置] 运行时配置同时支持严格保存与启动归一化"
   invalidRandomDefault.site.random_method = "json" as never;
   assert.throws(() => parseRuntimeConfig(invalidRandomDefault));
 });
-test("[Server/配置] 完整环境播种严格覆盖全部已映射 RuntimeConfig 叶子与合法空值", async () => {
-  function valueAtPath(value: unknown, path: string) {
-    return path
-      .split(".")
-      .reduce<unknown>(
-        (current, segment) =>
-          current && typeof current === "object"
-            ? (current as Record<string, unknown>)[segment]
-            : undefined,
-        value
-      );
-  }
-  function environmentLiteral(kind: string, value: unknown) {
-    if (kind === "string") return value as string;
-    if (kind === "boolean" || kind === "number") return String(value);
-    return JSON.stringify(value);
-  }
-
-  const defaults = runtimeConfigDefaults();
-  const completeSeed = Object.fromEntries(
-    runtimeConfigEnvironmentBindings.map((binding) => [
-      binding.environmentVariable,
-      environmentLiteral(binding.valueKind, valueAtPath(defaults, binding.path))
-    ])
-  );
-  assert.deepEqual(runtimeConfigFromEnvironment(completeSeed), defaults);
-  assert.equal(runtimeConfigFromEnvironment({}).site.domain, "example.com");
-  const footerSeed = runtimeConfigFromEnvironment({
-    SITE_ICP: "  示例ICP备123号  ",
-    SITE_MPS: "  示例公网安备12345678901234号  ",
-    SITE_FOOTER: '  Powered by <a href="https://example.com/">ImageShow</a><br>站点说明  '
-  });
-  assert.equal(footerSeed.site.icp, "示例ICP备123号");
-  assert.equal(footerSeed.site.mps, "示例公网安备12345678901234号");
-  assert.equal(
-    footerSeed.site.footer,
-    'Powered by <a href="https://example.com/">ImageShow</a><br>站点说明'
-  );
-  for (const [variable, field, limit] of [
-    ["SITE_ICP", "icp", 200],
-    ["SITE_MPS", "mps", 200],
-    ["SITE_FOOTER", "footer", 2000]
-  ] as const) {
-    assert.equal(defaults.site[field], "");
-    assert.equal(runtimeConfigFromEnvironment({ [variable]: "  " }).site[field], "");
-    assert.equal(
-      runtimeConfigFromEnvironment({ [variable]: "文".repeat(limit) }).site[field].length,
-      limit
-    );
-    assert.throws(() => runtimeConfigFromEnvironment({ [variable]: "文".repeat(limit + 1) }));
-    assert.throws(() =>
-      parseRuntimeConfig({
-        ...defaults,
-        site: { ...defaults.site, [field]: "文".repeat(limit + 1) }
-      })
-    );
-  }
-  assert.equal(runtimeConfigFromEnvironment({ SITE_DOMAIN: "" }).site.domain, "");
-  assert.deepEqual(runtimeConfigFromEnvironment({
-    SITE_ADDITIONAL_DOMAINS: '[" ALTERNATE.example.test ","alternate.example.test","preview.example.test:8443"]'
-  }).site.additional_domains, ["alternate.example.test", "preview.example.test:8443"]);
-  assert.throws(() => runtimeConfigFromEnvironment({ SITE_ADDITIONAL_DOMAINS: "alternate.example.test" }));
-  assert.equal(
-    runtimeConfigFromEnvironment({ SITE_DOMAIN: "  EXAMPLE.COM  " }).site.domain,
-    "example.com"
-  );
-  assert.equal(
-    runtimeConfigFromEnvironment({ SITE_DOMAIN: "img.example.com" }).site.domain,
-    "img.example.com"
-  );
-
-  const environmentConfig = runtimeConfigFromEnvironment({
-    SITE_TITLE: "  浏览器标题  ",
-    SITE_HEADER_NAME: "  页头名称  ",
-    SITE_DESCRIPTION: "",
-    SITE_ROOT: "show",
-    SITE_HOME_ENABLED: "false",
-    SITE_HOME_BROWSE_TARGET: "show",
-    SITE_HOME_BACKGROUND: "",
-    SITE_SHOW_ENABLED: "false",
-    SITE_SHOW_AUTOPLAY: "false",
-    SITE_SHOW_MODE: "float",
-    SITE_SHOW_DENSITY: "dense",
-    SITE_SHOW_DRIFT_SPEED: "42",
-    SITE_SHOW_ORDER: "oldest",
-    SITE_GALLERY_ENABLED: "false",
-    SITE_PUBLIC_ORIGINAL: "true",
-    SITE_ROBOTS_ENABLED: "false",
-    SITE_RANDOM_SIZE: "small",
-    SITE_ASSETS_BASE_URL: " https://ASSET.example.com:443///static//nested/// ",
-    SITE_SCRIPT_SOURCES:
-      '["https://*.CDN.example.net","https://scripts.example.com/","https://*.cdn.example.net",' +
-      '"https://static.example.org/js/./lib/../","https://cdn.example.org/资源/app.js"]',
-    NORMALIZE_LARGE_MAX_SIZE_KB: "700",
-    IMPORT_KEEP_ORIGINAL_LINK: '["weibo","url"]',
-    WEIBO_SOURCE_ENABLED: "false",
-    EMBED_ALLOWED_ORIGINS: '["https://portal.example.com","https://*.trusted.example.net"]'
-  });
-  assert.equal(environmentConfig.site.description, "");
-  assert.equal(environmentConfig.site.title, "浏览器标题");
-  assert.equal(environmentConfig.site.header_name, "页头名称");
-  assert.equal(environmentConfig.site.root, "show");
-  assert.equal(environmentConfig.site.home.browse_target, "show");
-  assert.equal(environmentConfig.site.home.background, "");
-  assert.deepEqual(environmentConfig.site.show, {
-    enabled: false,
-    autoplay: false,
-    mode: "float",
-    density: "dense",
-    drift_speed: 42,
-    order: "oldest"
-  });
-  assert.equal(environmentConfig.site.gallery.enabled, false);
-  assert.equal(environmentConfig.site.public_original, true);
-  assert.equal(environmentConfig.site.robots_enabled, false);
-  assert.equal(environmentConfig.site.random_size, "small");
-  assert.equal(environmentConfig.site.assets_base_url, "https://asset.example.com/static/nested");
-  assert.deepEqual(environmentConfig.site.script_sources, [
-    "https://*.cdn.example.net",
-    "https://scripts.example.com",
-    "https://static.example.org/js/",
-    "https://cdn.example.org/%E8%B5%84%E6%BA%90/app.js"
-  ]);
-  assert.equal(environmentConfig.normalize.large.max_size_kb, 700);
-  assert.deepEqual(environmentConfig.import.keep_original_link, ["weibo", "url"]);
-  assert.equal(environmentConfig.weibo.source_enabled, false);
-  assert.deepEqual(
-    runtimeConfigFromEnvironment({ IMPORT_KEEP_ORIGINAL_LINK: "[]" }).import.keep_original_link,
-    []
-  );
-  assert.deepEqual(
-    runtimeConfigFromEnvironment({
-      IMPORT_KEEP_ORIGINAL_LINK: '["url","url","url","url"]'
-    }).import.keep_original_link,
-    ["url"]
-  );
-  assert.deepEqual(environmentConfig.embed.allowed_origins, [
-    "https://portal.example.com",
-    "https://*.trusted.example.net"
-  ]);
-  assert.equal(
-    runtimeConfigFromEnvironment({ SITE_DESCRIPTION: "  环境站点描述  " }).site.description,
-    "环境站点描述"
-  );
-  assert.equal(runtimeConfigFromEnvironment({}).site.description, "画廊与随机图片API");
-  assert.equal(
-    runtimeConfigFromEnvironment({
-      UNKNOWN_RUNTIME_SETTING: "gallery"
-    }).site.root,
-    "home"
-  );
-
-  for (const [environment, expected] of [
-    [{ SITE_RANDOM_SIZE: "invalid-size" }, /SITE_RANDOM_SIZE.*site\.random_size/],
-    [
-      { SITE_ASSETS_BASE_URL: "http://asset.example.com" },
-      /SITE_ASSETS_BASE_URL.*site\.assets_base_url/
-    ],
-    // A script source is one CSP host source and cannot add other policy text.
-    [
-      { SITE_SCRIPT_SOURCES: '["https://cdn.example.com; script-src *"]' },
-      /SITE_SCRIPT_SOURCES.*site\.script_sources/
-    ],
-    [{ SITE_SCRIPT_SOURCES: '["http://cdn.example.com"]' }, /SITE_SCRIPT_SOURCES.*site\.script_sources/],
-    [{ SITE_SCRIPT_SOURCES: '["https://*.com"]' }, /SITE_SCRIPT_SOURCES.*site\.script_sources/],
-    [
-      { SITE_SCRIPT_SOURCES: '["https://cdn.example.com/js/app.js?v=1"]' },
-      /SITE_SCRIPT_SOURCES.*site\.script_sources/
-    ],
-    [
-      { SITE_SCRIPT_SOURCES: '["https://cdn.example.com/a,b.js"]' },
-      /SITE_SCRIPT_SOURCES.*site\.script_sources/
-    ],
-    [{ UPLOAD_MAX_ITEMS: " 1" }, /UPLOAD_MAX_ITEMS.*upload\.max_items/],
-    [{ UPLOAD_MAX_ITEMS: "01" }, /UPLOAD_MAX_ITEMS.*upload\.max_items/],
-    [{ UPLOAD_MAX_ITEMS: "NaN" }, /UPLOAD_MAX_ITEMS.*upload\.max_items/],
-    [{ INGESTION_MAX_LONG_EDGE: "32001" }, /INGESTION_MAX_LONG_EDGE.*ingestion\.max_long_edge/],
-    [{ SITE_ROBOTS_ENABLED: "yes" }, /SITE_ROBOTS_ENABLED.*site\.robots_enabled/],
-    [{ SITE_ROBOTS_ENABLED: "1" }, /SITE_ROBOTS_ENABLED.*site\.robots_enabled/],
-    [{ SITE_ROBOTS_ENABLED: "0" }, /SITE_ROBOTS_ENABLED.*site\.robots_enabled/],
-    [{ SITE_GALLERY_ENABLED: "1" }, /SITE_GALLERY_ENABLED.*site\.gallery\.enabled/],
-    [{ SITE_GALLERY_ENABLED: "false" }, /SITE_GALLERY_ENABLED.*site\.gallery\.enabled.*首页与展映都关闭后才能关闭画廊/],
-    [{ SITE_ROOT: "landing" }, /SITE_ROOT.*site\.root/],
-    [{ SITE_HOME_BROWSE_TARGET: "home" }, /SITE_HOME_BROWSE_TARGET.*site\.home\.browse_target/],
-    [{ SITE_SHOW_ENABLED: "1" }, /SITE_SHOW_ENABLED.*site\.show\.enabled/],
-    [{ SITE_SHOW_AUTOPLAY: "1" }, /SITE_SHOW_AUTOPLAY.*site\.show\.autoplay/],
-    [{ SITE_SHOW_MODE: "grid" }, /SITE_SHOW_MODE.*site\.show\.mode/],
-    [{ SITE_SHOW_DENSITY: "maximum" }, /SITE_SHOW_DENSITY.*site\.show\.density/],
-    [{ SITE_SHOW_DRIFT_SPEED: "9" }, /SITE_SHOW_DRIFT_SPEED.*site\.show\.drift_speed/],
-    [{ SITE_SHOW_ORDER: "shuffle" }, /SITE_SHOW_ORDER.*site\.show\.order/],
-    [{ SITE_RANDOM_METHOD: "json" }, /SITE_RANDOM_METHOD.*site\.random_method/],
-    [{ IMPORT_KEEP_ORIGINAL_LINK: "url,weibo" }, /IMPORT_KEEP_ORIGINAL_LINK.*JSON/],
-    [
-      { IMPORT_KEEP_ORIGINAL_LINK: '["url","upload"]' },
-      /IMPORT_KEEP_ORIGINAL_LINK.*import\.keep_original_link/
-    ],
-    [
-      { EMBED_ALLOWED_ORIGINS: "https:\/\/portal.example.com" },
-      /EMBED_ALLOWED_ORIGINS.*embed\.allowed_origins/
-    ],
-    [{ EMBED_ALLOWED_ORIGINS: "{}" }, /EMBED_ALLOWED_ORIGINS.*embed\.allowed_origins/],
-    [
-      { EMBED_ALLOWED_ORIGINS: '["http:\/\/portal.example.com"]' },
-      /EMBED_ALLOWED_ORIGINS.*embed\.allowed_origins/
-    ],
-    [{ SITE_HEADER_NAME: "" }, /SITE_HEADER_NAME.*site\.header_name/],
-    [{ SITE_TITLE: "  " }, /SITE_TITLE.*site\.title/],
-    [
-      { NORMALIZE_LARGE_QUALITY: "10", NORMALIZE_LARGE_MIN_QUALITY: "20" },
-      /NORMALIZE_LARGE_QUALITY.*normalize\.large\.min_quality/
-    ],
-    [
-      { WEIBO_REQUEST_DELAY_SECONDS: "[6,5]" },
-      /WEIBO_REQUEST_DELAY_SECONDS.*weibo\.request_delay_seconds/
-    ],
-    [
-      { WEIBO_REQUEST_DELAY_SECONDS: "[2]" },
-      /WEIBO_REQUEST_DELAY_SECONDS.*weibo\.request_delay_seconds/
-    ],
-    [
-      { WEIBO_REQUEST_DELAY_SECONDS: '["2",5]' },
-      /WEIBO_REQUEST_DELAY_SECONDS.*weibo\.request_delay_seconds/
-    ],
-    [{ ALTCHA_COUNTER_RANGE: '[2000,"5000"]' }, /ALTCHA_COUNTER_RANGE.*altcha\.counter_range/],
-    [
-      { ALTCHA_COST: "100000", ALTCHA_COUNTER_RANGE: "[2000,100000]" },
-      /ALTCHA_COST.*altcha\.counter_range/
-    ]
-  ] as const) {
-    assert.throws(() => runtimeConfigFromEnvironment(environment), expected);
-  }
-
+test("[Server/配置] 首次启动写入默认配置或补齐预置文件，重启保留已有配置", async () => {
   const repositoryRoot = resolve(import.meta.dirname, "../../..");
   const helperRoot = await createTestDirectory("imageshow-config-lifecycle-");
   const helperPath = join(helperRoot, "verify-config-lifecycle.mjs");
@@ -805,7 +593,23 @@ await mkdir(root, { recursive: true });
 const scenario = process.env.CONFIG_SCENARIO;
 const unknownSiteKey = "unknown_site_key";
 
-if (scenario === "seed") {
+if (scenario === "defaults") {
+  assert.deepEqual(initializeRuntimeConfig(), runtimeConfigDefaults());
+  assert.deepEqual(JSON.parse(await readFile(join(root, "config.json"), "utf8")), runtimeConfigDefaults());
+  console.log("config-defaults-ok");
+} else if (scenario === "preset") {
+  const preset = {
+    site: {
+      title: "配置网页标题", header_name: "配置页头名称", root: "show",
+      additional_domains: [" ALTERNATE.example.test ", "alternate.example.test"],
+      description: "", icp: "测试ICP备123号", mps: "测试公网安备123456号",
+      footer: 'Powered by <a href="https://example.com/">ImageShow</a>',
+      home: { enabled: false, browse_target: "show" },
+      show: { enabled: false, autoplay: false, mode: "float", density: "dense", drift_speed: 42, order: "oldest" },
+      gallery: { enabled: false }, public_original: true
+    }
+  };
+  await writeFile(join(root, "config.json"), JSON.stringify(preset));
   const generated = initializeRuntimeConfig();
   assert.deepEqual(generated.site.additional_domains, ["alternate.example.test"]);
   assert.equal(generated.site.root, "show");
@@ -816,8 +620,8 @@ if (scenario === "seed") {
   for (const field of ["icp", "mps", "footer"]) {
     assert.equal(siteConfigPayload().site[field], generated.site[field]);
   }
-  assert.equal(generated.site.title, "环境网页标题");
-  assert.equal(generated.site.header_name, "环境页头名称");
+  assert.equal(generated.site.title, "配置网页标题");
+  assert.equal(generated.site.header_name, "配置页头名称");
   assert.equal(siteConfigPayload().site.description, generated.site.title, "空描述只在服务端投影为网页标题");
   assert.equal(generated.site.home.browse_target, "show");
   assert.deepEqual(generated.site.show, {
@@ -833,7 +637,7 @@ if (scenario === "seed") {
   assert.equal(generated.normalize.large.max_size_kb, 700);
   const persisted = JSON.parse(await readFile(join(root, "config.json"), "utf8"));
   assert.deepEqual(persisted, generated);
-  console.log("config-seed-ok");
+  console.log("config-preset-ok");
 } else if (scenario === "invalid-current") {
   const invalid = structuredClone(runtimeConfigDefaults());
   invalid.site.root = "invalid";
@@ -954,55 +758,7 @@ console.log("config-existing-ok");
 `;
   try {
     await writeFile(helperPath, helperSource);
-    const scenarios = [
-      {
-        name: "seed",
-        environment: {
-          SITE_TITLE: "环境网页标题",
-          SITE_HEADER_NAME: "环境页头名称",
-          SITE_ROOT: "show",
-          SITE_ADDITIONAL_DOMAINS: '[" ALTERNATE.example.test ","alternate.example.test"]',
-          SITE_DESCRIPTION: "",
-          SITE_ICP: "测试ICP备123号",
-          SITE_MPS: "测试公网安备123456号",
-          SITE_FOOTER: 'Powered by <a href="https://example.com/">ImageShow</a>',
-          SITE_HOME_ENABLED: "false",
-          SITE_HOME_BROWSE_TARGET: "show",
-          SITE_SHOW_ENABLED: "false",
-          SITE_SHOW_AUTOPLAY: "false",
-          SITE_SHOW_MODE: "float",
-          SITE_SHOW_DENSITY: "dense",
-          SITE_SHOW_DRIFT_SPEED: "42",
-          SITE_SHOW_ORDER: "oldest",
-          SITE_GALLERY_ENABLED: "false",
-          SITE_PUBLIC_ORIGINAL: "true",
-          NORMALIZE_LARGE_MAX_SIZE_KB: "700"
-        },
-        output: /config-seed-ok/
-      },
-      {
-        name: "existing",
-        environment: {
-          SITE_TITLE: "忽略环境标题",
-          SITE_HEADER_NAME: "忽略环境页头",
-          SITE_ROOT: "invalid",
-          SITE_ADDITIONAL_DOMAINS: "invalid",
-          SITE_ICP: "忽略环境备案号",
-          SITE_MPS: "忽略环境公安备案号",
-          SITE_FOOTER: "忽略环境页脚",
-          SITE_GALLERY_ENABLED: "invalid",
-          SITE_PUBLIC_ORIGINAL: "true",
-          UPLOAD_MAX_ITEMS: "invalid"
-        },
-        output: /config-existing-ok/
-      },
-      {
-        name: "invalid-current",
-        environment: {},
-        output: /config-invalid-current-ok/
-      }
-    ] as const;
-    for (const scenario of scenarios) {
+    for (const scenario of ["defaults", "preset", "existing", "invalid-current"]) {
       const result = await runProcess(
         process.execPath,
         [
@@ -1014,23 +770,13 @@ console.log("config-existing-ok");
           env: {
             ...process.env,
             NODE_ENV: "development",
-            CONFIG_SCENARIO: scenario.name,
-            IMAGESHOW_DEVELOPMENT_DATA_DIRECTORY: toNamespacedPath(join(helperRoot, scenario.name)),
-            SITE_ROOT: undefined,
-            SITE_DESCRIPTION: undefined,
-            SITE_ICP: undefined,
-            SITE_MPS: undefined,
-            SITE_FOOTER: undefined,
-            SITE_HOME_ENABLED: undefined,
-            SITE_GALLERY_ENABLED: undefined,
-            NORMALIZE_LARGE_MAX_SIZE_KB: undefined,
-            UPLOAD_MAX_ITEMS: undefined,
-            ...scenario.environment
+            CONFIG_SCENARIO: scenario,
+            IMAGESHOW_DEVELOPMENT_DATA_DIRECTORY: toNamespacedPath(join(helperRoot, scenario))
           },
           timeoutMs: 30_000
         }
       );
-      assert.match(result.stdout, scenario.output);
+      assert.match(result.stdout, new RegExp(`config-${scenario}-ok`));
     }
   } finally {
     await rm(helperRoot, { recursive: true, force: true });

@@ -1,4 +1,5 @@
 import type { AdminSession } from "./admin-session-context.ts";
+import type { RandomDefaultMethod } from "@imageshow/shared/browser";
 
 declare module "hono" {
   interface ContextVariableMap {
@@ -8,5 +9,6 @@ declare module "hono" {
     embedDocumentResponse: boolean | undefined;
     adminReadRequest: boolean | undefined;
     randomImageCount: number | undefined;
+    randomDefaultMethod: RandomDefaultMethod;
   }
 }

@@ -37,12 +37,18 @@ services:
       redis:
         condition: service_healthy
     environment:
+      DATABASE_HOST: ${DATABASE_HOST:-postgresql}
+      DATABASE_PORT: ${DATABASE_PORT:-5432}
       DATABASE_NAME: ${DATABASE_NAME:-imageshow}
       DATABASE_USER: ${DATABASE_USER:-imageshow}
       DATABASE_PASSWORD: ${DATABASE_PASSWORD:?}
+      REDIS_HOST: ${REDIS_HOST:-redis}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_DB: ${REDIS_DB:-0}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+      TZ: ${TZ:-UTC}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
-      SITE_DOMAIN: ${SITE_DOMAIN:-}
     ports:
       - "127.0.0.1:5518:5518"
     volumes:

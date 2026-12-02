@@ -11,10 +11,10 @@ import { appConfig } from "../../../packages/shared/src/app-config.ts";
 
 const workspaceRoot = resolve(import.meta.dirname, "../../..");
 const { version } = JSON.parse(await readFile(resolve(workspaceRoot, "package.json"), "utf8"));
-const runtimeSeeds = { SITE_DOMAIN: "example.test", LOG_LEVEL: "INFO" };
+const presetConfig = { site: { domain: "example.test" }, log: { level: "INFO" } };
 const expectedRuntimeConfig = structuredClone(appConfig.runtimeDefaults);
-expectedRuntimeConfig.site.domain = runtimeSeeds.SITE_DOMAIN;
-expectedRuntimeConfig.log.level = runtimeSeeds.LOG_LEVEL;
+expectedRuntimeConfig.site.domain = presetConfig.site.domain;
+expectedRuntimeConfig.log.level = presetConfig.log.level;
 const suffix = `${process.pid}-${randomBytes(12).toString("hex")}`;
 const names = {
   network: `imageshow-verify-${suffix}`,
@@ -166,6 +166,7 @@ async function inspectImageIdentity(
   }
   return {
     id: image.Id,
+    command: image.Config.Cmd,
     owner: image.Config?.Labels?.[verificationImageOwnerLabel] ?? ""
   };
 }
@@ -526,7 +527,7 @@ async function redisApplicationConnectionCount() {
     .length;
 }
 
-function applicationContainerArguments(name, databaseName, imageId) {
+function applicationContainerArguments(name, databaseName, image) {
   return [
     "run",
     "--detach",
@@ -558,8 +559,10 @@ function applicationContainerArguments(name, databaseName, imageId) {
     "REDIS_PORT=6379",
     "--env",
     "REDIS_DB=0",
-    ...Object.entries(runtimeSeeds).flatMap(([key, value]) => ["--env", `${key}=${value}`]),
-    imageId
+    image.id,
+    "sh", "-ec",
+    'printf "%s" "$1" > /app/data/config.json && shift && exec "$@"',
+    "configure-test-instance", JSON.stringify(presetConfig), ...image.command
   ];
 }
 
@@ -718,7 +721,7 @@ try {
   await runDocker(applicationContainerArguments(
     names.failedApp,
     "imageshow_broken",
-    imageId
+    image
   ));
   await waitFor(
     "ImageShow initialization failure",
@@ -737,7 +740,7 @@ try {
   }
 
   attemptedContainers.add(names.app);
-  await runDocker(applicationContainerArguments(names.app, "imageshow", imageId));
+  await runDocker(applicationContainerArguments(names.app, "imageshow", image));
   await waitFor("ImageShow Docker health", healthProbe, 180_000);
   if ((await containerImageId()) !== imageId) {
     throw new Error("cold-start container does not use the inspected image ID");

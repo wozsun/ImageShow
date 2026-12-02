@@ -369,7 +369,6 @@ export function useIngestionQueueWorkflowActions({
         stillMatches
       );
       return {
-        serverResult,
         serverChanged: serverResult?.changed ?? observedServerResult.changed,
         settled:
           (!intent.serverAction.required || serverResult !== null) &&

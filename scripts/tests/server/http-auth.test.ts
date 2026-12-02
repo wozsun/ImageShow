@@ -205,6 +205,7 @@ assert.equal(await status("restored.example.com", "/api/ping", "OPTIONS"), 204);
 console.log("host-boundary-ok");
 `;
   try {
+    await writeFile(join(helperRoot, "config.json"), JSON.stringify({ site: { domain: "img.example.com" } }));
     await writeFile(helperPath, helperSource);
     const result = await runProcess(
       process.execPath,
@@ -217,8 +218,7 @@ console.log("host-boundary-ok");
         env: {
           ...process.env,
           NODE_ENV: "development",
-          IMAGESHOW_DEVELOPMENT_DATA_DIRECTORY: toNamespacedPath(helperRoot),
-          SITE_DOMAIN: "img.example.com"
+          IMAGESHOW_DEVELOPMENT_DATA_DIRECTORY: toNamespacedPath(helperRoot)
         },
         timeoutMs: 30_000
       }

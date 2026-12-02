@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { Hono } from "hono";
 import { analyticsCollectLimits, analyticsEarliestDay } from "@imageshow/shared/browser";
 import type { AdminSession } from "../../../../packages/server/src/core/http/admin-session-context.ts";
+import { interceptPoolConnections, interceptSqlQueries } from "./database-faults.mts";
 import { runIntegrationScenario } from "./integration-runtime.mts";
 
 await runIntegrationScenario(async (runtime) => {
@@ -203,8 +204,25 @@ await runIntegrationScenario(async (runtime) => {
     });
   const external = { Referer: "https://blog.example.test/post" };
   const trusted = { Referer: "https://images.example.test/gallery" };
-  await expectStatus(await random("mode=json&limit=2", external), 200);
-  await expectStatus(await random("mode=redirect", external), 302);
+  await expectStatus(await random("mode=&mode=json&limit=2", external), 200);
+  // Switch the default while this request is selecting its image.
+  let defaultChanged = false;
+  const restoreConnections = interceptPoolConnections(pool, (client) =>
+    interceptSqlQueries(client, async (sql, _values, query) => {
+      if (!defaultChanged && /\bmetadata\b/i.test(sql)) {
+        defaultChanged = true;
+        await updateRuntimeConfig({ site: { random_method: "proxy" } });
+      }
+      return query();
+    })
+  );
+  try {
+    await expectStatus(await random("", external), 302);
+    assert.ok(defaultChanged);
+  } finally {
+    restoreConnections();
+    await updateRuntimeConfig({ site: { random_method: "redirect" } });
+  }
   await expectStatus(await random("mode=redirect", external, "HEAD"), 302);
   await expectStatus(await random("mode=json", trusted), 200);
   await expectStatus(await random("mode=json&limit=0", external), 400);

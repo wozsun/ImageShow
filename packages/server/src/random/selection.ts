@@ -39,16 +39,15 @@ export async function selectRandomImages(
   clientId: string,
   signal: AbortSignal,
   database: PublicDatabaseReadAccess,
-  maxItems: number = getRuntimeConfig().site.random_max_items
+  site = getRuntimeConfig().site
 ): Promise<RandomImageSelection | Response> {
   signal.throwIfAborted();
-  const { random_method, random_size, random_fallback_order } = getRuntimeConfig().site;
   const parsed = parseRandomQuery(
     url,
-    random_method,
-    random_size,
-    random_fallback_order,
-    maxItems
+    site.random_method,
+    site.random_size,
+    site.random_fallback_order,
+    site.random_max_items
   );
   if (parsed instanceof Response) return parsed;
 

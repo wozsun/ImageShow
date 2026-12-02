@@ -459,31 +459,17 @@ export async function readRequiredRedisCommandCapabilities(
   };
 }
 
-type RedisEpochValidationDependencies = {
-  ping(): Promise<void>;
-  connectionState(): RedisConnectionState;
-  capabilities(): Promise<RedisRequiredCommandCapabilities>;
-};
-
-const defaultRedisEpochValidationDependencies: RedisEpochValidationDependencies = {
-  ping: pingRedis,
-  connectionState: getRedisConnectionState,
-  capabilities: readRequiredRedisCommandCapabilities
-};
-
-export async function validateRedisRequiredFeaturesAtCurrentEpoch(
-  dependencies: RedisEpochValidationDependencies = defaultRedisEpochValidationDependencies
-) {
-  await dependencies.ping();
-  const pinnedConnection = dependencies.connectionState();
+export async function validateRedisRequiredFeaturesAtCurrentEpoch() {
+  await pingRedis();
+  const pinnedConnection = getRedisConnectionState();
   if (!pinnedConnection.ready) {
     throw new Error("Redis was not ready after the connection probe");
   }
-  const capabilities = await dependencies.capabilities();
+  const capabilities = await readRequiredRedisCommandCapabilities();
   if (!capabilities.available) {
     throw new RedisRequiredCommandsError(capabilities);
   }
-  const after = dependencies.connectionState();
+  const after = getRedisConnectionState();
   if (!after.ready || pinnedConnection.epoch !== after.epoch) {
     throw new Error("Redis connection changed during capability validation");
   }

@@ -12,7 +12,6 @@ import {
 } from "typescript/unstable/ast/is";
 import { appConfig } from "../../../packages/shared/src/app-config.ts";
 import { runtimeConfigDefaults } from "../../../packages/server/src/config/runtime-config.ts";
-import { runtimeConfigEnvironmentBindings } from "../../../packages/server/src/config/runtime-config-environment.ts";
 
 const workspaceRoot = resolve(import.meta.dirname, "../../..");
 const sourceRoots = [
@@ -282,21 +281,6 @@ if (components.length) {
   throw new Error("source-contract: dependency cycles: " + JSON.stringify(components));
 }
 
-function objectLeafEntries(value, prefix = "") {
-  if (
-    value === null ||
-    typeof value !== "object" ||
-    Array.isArray(value) ||
-    Object.keys(value).length === 0
-  ) {
-    return [[prefix, value]];
-  }
-  return Object.entries(value).flatMap(([key, nested]) => {
-    const path = prefix ? `${prefix}.${key}` : key;
-    return objectLeafEntries(nested, path);
-  });
-}
-
 function assertSameSet(label, actual, expected) {
   const missing = [...expected].filter((value) => !actual.has(value));
   const unexpected = [...actual].filter((value) => !expected.has(value));
@@ -319,27 +303,6 @@ function parseDotEnvExample(source) {
     entries.set(match[1], match[2]);
   }
   return entries;
-}
-
-function decodeDotEnvValue(raw) {
-  if (raw.startsWith('"')) return JSON.parse(raw);
-  if (raw.startsWith("'")) {
-    if (!raw.endsWith("'")) throw new Error(`unterminated single-quoted value ${raw}`);
-    return raw.slice(1, -1);
-  }
-  return raw;
-}
-
-function parseRuntimeExampleValue(binding, raw) {
-  const decoded = decodeDotEnvValue(raw);
-  if (binding.valueKind === "string") return decoded;
-  if (binding.valueKind === "number") return Number(decoded);
-  if (binding.valueKind === "boolean") {
-    if (decoded === "true") return true;
-    if (decoded === "false") return false;
-    throw new Error(`${binding.environmentVariable} example must use true or false`);
-  }
-  return JSON.parse(decoded);
 }
 
 function objectRecord(value, label) {
@@ -437,68 +400,35 @@ function composeVolumeMount(service, expected) {
   });
 }
 
-const runtimeDefaultEntries = new Map(objectLeafEntries(appConfig.runtimeDefaults));
-const runtimeDefaultPaths = new Set(runtimeDefaultEntries.keys());
 assert.deepEqual(
   runtimeConfigDefaults(),
   appConfig.runtimeDefaults,
   "source-contract: configured defaults must parse to the same current structure"
 );
-const bindingPaths = runtimeConfigEnvironmentBindings.map(({ path }) => path);
-const bindingVariables = runtimeConfigEnvironmentBindings.map(
-  ({ environmentVariable }) => environmentVariable
-);
-if (new Set(bindingPaths).size !== bindingPaths.length) {
-  throw new Error("source-contract: duplicate RuntimeConfig environment binding path");
-}
-if (new Set(bindingVariables).size !== bindingVariables.length) {
-  throw new Error("source-contract: duplicate RuntimeConfig environment variable");
-}
-assertSameSet(
-  "source-contract: RuntimeConfig environment paths differ from current defaults",
-  new Set(bindingPaths),
-  runtimeDefaultPaths
-);
-for (const binding of runtimeConfigEnvironmentBindings) {
-  const derivedVariable = binding.path.replaceAll(".", "_").toUpperCase();
-  if (binding.environmentVariable !== derivedVariable) {
-    throw new Error(
-      `source-contract: ${binding.path} must map to ${derivedVariable}, got ${binding.environmentVariable}`
-    );
-  }
-}
-
 const environmentExampleSource = await readFile(
   resolve(workspaceRoot, ".env.example"),
   "utf8"
 );
 const environmentExample = parseDotEnvExample(environmentExampleSource);
-const deploymentEnvironmentVariables = [
-  "DATABASE_NAME",
-  "DATABASE_USER",
-  "DATABASE_PASSWORD",
-  "ADMIN_USERNAME",
-  "ADMIN_PASSWORD",
-  "DATABASE_HOST",
-  "DATABASE_PORT",
-  "REDIS_HOST",
-  "REDIS_PORT",
-  "REDIS_DB",
-  "REDIS_PASSWORD",
-  "TZ"
-];
-assertSameSet(
-  "source-contract: .env.example differs from deployment plus RuntimeConfig catalog",
-  new Set(environmentExample.keys()),
-  new Set([...deploymentEnvironmentVariables, ...bindingVariables])
-);
 const defaultComposeEnvironment = new Map([
+  ["DATABASE_HOST", "postgresql"],
+  ["DATABASE_PORT", "5432"],
   ["DATABASE_NAME", "imageshow"],
   ["DATABASE_USER", "imageshow"],
   ["DATABASE_PASSWORD", ""],
+  ["REDIS_HOST", "redis"],
+  ["REDIS_PORT", "6379"],
+  ["REDIS_DB", "0"],
+  ["REDIS_PASSWORD", ""],
+  ["TZ", "UTC"],
   ["ADMIN_USERNAME", "admin"],
   ["ADMIN_PASSWORD", ""]
 ]);
+assertSameSet(
+  "source-contract: .env.example differs from deployment variable catalog",
+  new Set(environmentExample.keys()),
+  new Set(defaultComposeEnvironment.keys())
+);
 for (const [variable, expected] of defaultComposeEnvironment) {
   const actual = environmentExample.get(variable);
   if (actual !== expected) {
@@ -508,20 +438,6 @@ for (const [variable, expected] of defaultComposeEnvironment) {
     );
   }
 }
-for (const binding of runtimeConfigEnvironmentBindings) {
-  const actual = parseRuntimeExampleValue(
-    binding,
-    environmentExample.get(binding.environmentVariable)
-  );
-  const expected = runtimeDefaultEntries.get(binding.path);
-  if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-    throw new Error(
-      `source-contract: .env.example ${binding.environmentVariable} default differs from ${binding.path}: ` +
-        JSON.stringify({ expected, actual })
-    );
-  }
-}
-
 const composeSource = await readFile(resolve(workspaceRoot, "compose.yaml"), "utf8");
 let compose;
 try {
@@ -549,30 +465,6 @@ if (missingInterpolationExamples.length) {
 const imageShowService = composeService(compose, "imageshow");
 const imageShowEnvironment = composeEnvironment(imageShowService);
 const postgresqlEnvironment = composeEnvironment(composeService(compose, "postgresql"));
-const knownApplicationVariables = new Set([
-  ...deploymentEnvironmentVariables,
-  ...bindingVariables
-]);
-const unknownApplicationVariables = [...imageShowEnvironment.keys()].filter(
-  (variable) => !knownApplicationVariables.has(variable)
-);
-if (unknownApplicationVariables.length) {
-  throw new Error(
-    "source-contract: Compose passes variables the application does not read: " +
-      JSON.stringify(unknownApplicationVariables)
-  );
-}
-// Each secret comes from its own variable; PostgreSQL shares the database
-// password through the equality check below.
-for (const variable of ["DATABASE_PASSWORD", "ADMIN_PASSWORD"]) {
-  const required = "${" + variable + ":?}";
-  if (imageShowEnvironment.get(variable) !== required) {
-    throw new Error(`source-contract: ImageShow ${variable} must use ${required} without a default`);
-  }
-}
-if (imageShowEnvironment.get("SITE_DOMAIN") !== "${SITE_DOMAIN:-}") {
-  throw new Error("source-contract: default Compose must pass SITE_DOMAIN for first-run setup");
-}
 for (const [applicationKey, postgresqlKey] of [
   ["DATABASE_NAME", "POSTGRES_DB"],
   ["DATABASE_USER", "POSTGRES_USER"],
@@ -584,11 +476,9 @@ for (const [applicationKey, postgresqlKey] of [
     );
   }
 }
-// Existing deployments locate their database and first administrator through
-// these defaults; changing them silently points an upgrade at empty state.
 for (const [variable, defaultValue] of defaultComposeEnvironment) {
-  if (!defaultValue) continue;
-  const interpolation = "${" + variable + ":-" + defaultValue + "}";
+  const required = variable === "DATABASE_PASSWORD" || variable === "ADMIN_PASSWORD";
+  const interpolation = "${" + variable + (required ? ":?" : ":-" + defaultValue) + "}";
   if (imageShowEnvironment.get(variable) !== interpolation) {
     throw new Error(`source-contract: ImageShow ${variable} must use ${interpolation}`);
   }
@@ -620,5 +510,5 @@ if (
 
 console.log(
   `source-contract: ${files.length} modules, ${components.length} dependency cycles, ` +
-    `${runtimeDefaultPaths.size} runtime config leaves`
+    `${defaultComposeEnvironment.size} deployment variables`
 );

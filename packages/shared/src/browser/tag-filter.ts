@@ -141,8 +141,7 @@ export function readableFilterSearch(params: URLSearchParams) {
       ([key, value]) =>
         `${encodeURIComponent(key)}=${encodeURIComponent(value)
           .replace(/%2C/giu, ",")
-          .replace(/%3A/giu, ":")
-          .replace(/%21/giu, "!")}`
+          .replace(/%3A/giu, ":")}`
     )
     .join("&");
 }

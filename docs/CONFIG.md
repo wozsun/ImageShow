@@ -7,7 +7,7 @@
 - 配置保存在 `data/config.json`（容器内为 `/app/data/config.json`）。超级管理员可以在后台「设置 → 站点配置」修改本页的所有配置项。
 - 直接编辑文件后，在后台点击「读取配置文件」或重启应用。文件是纯 JSON，不能写注释。
 - 应用启动和读取文件时，会补上缺少的项、删除不认识的项，并在内容变化时写回文件。某一项的值不合法时会报错，整份配置不会生效。
-- 配置文件不存在时（通常是第一次启动），应用用环境变量生成初始配置；文件存在后，这些初始配置变量不再覆盖文件。数据库、Redis 连接和时区等部署变量仍在每次启动时读取。
+- 首次启动时，应用会把默认站点设置写入配置文件。需要预设值时，可提前创建只含所需字段的 `data/config.json`，例如 `{"site":{"domain":"img.example.com"}}`。
 - 图片处理相关设置只影响之后添加的图片。
 - 管理员账号、个人外观、主题标签作者和存储后端不在配置文件里，在后台对应页面管理。
 
@@ -85,12 +85,6 @@
 
 ```json
 "footer": "Powered by <a href=\"https://github.com/wozsun/ImageShow\">ImageShow</a>"
-```
-
-用环境变量设置时，用单引号包住整个值：
-
-```ini
-SITE_FOOTER='Powered by <a href="https://github.com/wozsun/ImageShow">ImageShow</a>'
 ```
 
 ### 自定义静态资源
@@ -246,7 +240,7 @@ SITE_FOOTER='Powered by <a href="https://github.com/wozsun/ImageShow">ImageShow<
 
 ## 环境变量
 
-Docker Compose 从 `.env` 读取变量，但只有在 `compose.yaml` 的 `environment` 中列出的变量才会传给容器。修改后执行 `docker compose up -d` 重新创建容器。
+官方 [.env.example](../.env.example) 列出下表全部部署变量。将其复制为 `.env` 后，Compose 会把相应值传给应用。修改后执行 `docker compose up -d` 重新创建容器。
 
 ### 数据库、管理员与时区
 
@@ -267,29 +261,3 @@ Docker Compose 从 `.env` 读取变量，但只有在 `compose.yaml` 的 `enviro
 
 - 数据库名、用户名和密码同时用于应用和内置数据库。连接已有数据库时填写它的实际信息；修改这些变量不会改动已有数据库的账号。
 - 管理员账号只在数据库中还没有超级管理员时创建，之后修改变量不会改变已有账号。默认 Compose 仍要求这两个密码非空，请一直保留。
-- 默认 `compose.yaml` 向应用传入数据库名、用户名、密码、管理员变量和 `SITE_DOMAIN`。`DATABASE_HOST`、`REDIS_*`、`TZ` 等需要自己加到 `environment` 中。
-
-### 用环境变量设置初始配置
-
-本页的每个配置项都可以用环境变量设置初始值。变量名就是配置路径转为大写、`.` 换成 `_`，例如 `site.home.enabled` 对应 `SITE_HOME_ENABLED`，`normalize.medium.quality` 对应 `NORMALIZE_MEDIUM_QUALITY`。完整列表见仓库中的 [.env.example](../.env.example)。
-
-在这些初始配置变量中，默认 `compose.yaml` 只传入 `SITE_DOMAIN`。使用其他初始配置变量时，先写进 `.env`，再加到 `compose.yaml`：
-
-```yaml
-services:
-  imageshow:
-    environment:
-      SITE_ROOT: ${SITE_ROOT:?set SITE_ROOT}
-      EMBED_ALLOWED_ORIGINS: ${EMBED_ALLOWED_ORIGINS:?set EMBED_ALLOWED_ORIGINS}
-```
-
-写法要求：布尔值只能是 `true` 或 `false`；数字前后不能有空格；数组使用 JSON 格式。例如：
-
-```ini
-SITE_ROOT=gallery
-SITE_DESCRIPTION=""
-WEIBO_REQUEST_DELAY_SECONDS='[0,0]'
-EMBED_ALLOWED_ORIGINS='["https://portal.example.com","https://*.trusted.example.net"]'
-```
-
-再次提醒：这些变量只在配置文件不存在时使用。已经安装过的站点请在后台或配置文件中修改。

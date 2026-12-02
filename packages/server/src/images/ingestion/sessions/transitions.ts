@@ -15,8 +15,7 @@ export function semanticIngestionSession(
 
 export function failedIngestionSession(
   current: IngestionSessionSnapshot,
-  error: unknown,
-  fallbackCode = "ingestion_stage_failed"
+  error: unknown
 ) {
   const sessionError: IngestionSessionError = {
     code:
@@ -25,7 +24,7 @@ export function failedIngestionSession(
       "code" in error &&
       typeof error.code === "string"
         ? error.code
-        : fallbackCode,
+        : "ingestion_stage_failed",
     message: errorMessage(error)
   };
   return semanticIngestionSession(current, {

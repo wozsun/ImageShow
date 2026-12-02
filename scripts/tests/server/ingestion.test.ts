@@ -1,6 +1,7 @@
 import "../support/server-environment.ts";
 import assert from "node:assert/strict";
 import {
+  mkdir,
   rm,
   writeFile
 } from "node:fs/promises";
@@ -1217,6 +1218,9 @@ await Promise.all(runs);
 console.log("preparation-admission-reload-ok");
 `;
     try {
+      const dataDirectory = join(helperRoot, "data");
+      await mkdir(dataDirectory);
+      await writeFile(join(dataDirectory, "config.json"), JSON.stringify({ normalize: { concurrency: 1 } }));
       await writeFile(helperPath, helperSource);
       const result = await runProcess(
         process.execPath,
@@ -1229,8 +1233,7 @@ console.log("preparation-admission-reload-ok");
           env: {
             ...process.env,
             NODE_ENV: "development",
-            IMAGESHOW_DEVELOPMENT_DATA_DIRECTORY: toNamespacedPath(join(helperRoot, "data")),
-            NORMALIZE_CONCURRENCY: "1"
+            IMAGESHOW_DEVELOPMENT_DATA_DIRECTORY: toNamespacedPath(dataDirectory)
           },
           timeoutMs: 30_000
         }
@@ -1413,6 +1416,9 @@ await Promise.all(runs);
 console.log("import-prefetch-reload-ok");
 `;
     try {
+      const dataDirectory = join(helperRoot, "data");
+      await mkdir(dataDirectory);
+      await writeFile(join(dataDirectory, "config.json"), JSON.stringify({ normalize: { concurrency: 1 } }));
       await writeFile(helperPath, helperSource);
       const result = await runProcess(
         process.execPath,
@@ -1425,8 +1431,7 @@ console.log("import-prefetch-reload-ok");
           env: {
             ...process.env,
             NODE_ENV: "development",
-            IMAGESHOW_DEVELOPMENT_DATA_DIRECTORY: toNamespacedPath(join(helperRoot, "data")),
-            NORMALIZE_CONCURRENCY: "1"
+            IMAGESHOW_DEVELOPMENT_DATA_DIRECTORY: toNamespacedPath(dataDirectory)
           },
           timeoutMs: 30_000
         }

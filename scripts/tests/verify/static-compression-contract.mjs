@@ -60,7 +60,7 @@ export async function verifyStaticCompression() {
     ["large.js", large]
   ];
   for (const [name, source] of fixtures) {
-    const compressed = await compressStaticAsset(name, source);
+    const compressed = await compressStaticAsset(source);
     for (const [field, decoder] of [
       ["brotli", promisify(brotliDecompress)],
       ["gzip", promisify(gunzip)],
@@ -75,6 +75,14 @@ export async function verifyStaticCompression() {
     if (compressed.zstd)
       assert.ok(zstdWindowSize(compressed.zstd) <= 8 * 1024 * 1024, `${name}: HTTP window limit`);
     if (source.length <= 1) assert.equal(compressed.defaultEncoding, "identity");
+    if (name === "small.js") {
+      assert.ok(
+        compressed.brotli && compressed.zstd && compressed.gzip,
+        "small compressible bodies retain every beneficial encoding"
+      );
+      assert.equal(compressed.defaultEncoding, "br");
+      assert.equal(compressed.defaultBytes, compressed.brotli.length);
+    }
     assert.equal(compressed.rawBytes, source.length);
     assert.equal(
       compressed.effectiveBytes,
@@ -85,18 +93,6 @@ export async function verifyStaticCompression() {
         compressed.gzipBytes
       )
     );
-  }
-  const small = await compressStaticAsset("small.js", repeated);
-  assert.ok(
-    small.brotli && small.zstd && small.gzip,
-    "small compressible bodies retain every beneficial encoding"
-  );
-  assert.equal(small.defaultEncoding, "br");
-  assert.equal(small.defaultBytes, small.brotli.length);
-  for (const name of ["binary.png", "asset.js.gz", "asset.js.br", "asset.js.zst"]) {
-    const skipped = await compressStaticAsset(name, repeated);
-    assert.equal(skipped.defaultEncoding, "identity", name);
-    assert.equal(skipped.defaultBytes, repeated.length, name);
   }
 
   // Exercise the production assembler in an independent workspace, then rebuild
@@ -124,6 +120,8 @@ export async function verifyStaticCompression() {
     await writeFile(resolve(input, "index.html"), template);
     for (const file of ["assets/app.js", "assets/help.html", "assets/nested/index.html"])
       await writeFile(resolve(input, file), repeated);
+    const passthrough = ["binary.png", "asset.js.gz", "asset.js.br", "asset.js.zst"];
+    for (const file of passthrough) await writeFile(resolve(input, file), repeated);
     const assemble = () =>
       runProcess(process.execPath, [resolve(directory, "scripts/build/copy-server-assets.mjs")], {
         cwd: directory
@@ -139,6 +137,13 @@ export async function verifyStaticCompression() {
       await readFile(resolve(input, ".vite/static-compression-report.json"), "utf8")
     );
     const app = report.assets.find((asset) => asset.file === "assets/app.js");
+    for (const file of passthrough) {
+      assert.deepEqual(await readFile(resolve(output, file)), repeated);
+      assert.ok(!report.assets.some((asset) => asset.file === file), file);
+      for (const suffix of [".br", ".zst", ".gz"]) {
+        await assert.rejects(readFile(resolve(output, file + suffix)), { code: "ENOENT" });
+      }
+    }
     assert.equal(app.defaultEncoding, "identity");
     assert.equal(app.defaultBytes, 1);
     assert.equal(report.policy.zstdLevel, staticAssetCompression.zstdLevel);

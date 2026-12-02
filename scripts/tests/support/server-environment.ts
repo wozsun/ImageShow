@@ -1,19 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { join, toNamespacedPath } from "node:path";
-import { after } from "node:test";
-import { runtimeConfigEnvironmentBindings } from "../../../packages/server/src/config/runtime-config-environment.ts";
+import { after, before } from "node:test";
 import { terminateSharedTestProcesses } from "./process-runner.ts";
 import {
   cleanupTestDirectories,
   registerTestDirectory,
   temporaryTestRoot
 } from "./test-directory.ts";
-
-// Each scenario owns its configuration seeds, independent of the host shell.
-for (const { environmentVariable } of runtimeConfigEnvironmentBindings) {
-  delete process.env[environmentVariable];
-}
 
 // Complete setup synchronously before the suite imports Server runtime paths.
 mkdirSync(temporaryTestRoot, { recursive: true });
@@ -36,18 +30,22 @@ Object.assign(process.env, {
   ADMIN_PASSWORD: randomUUID()
 });
 
-const { configureDatabasePools, closeDatabasePools } =
-  await import("../../../packages/server/src/core/database/pools.ts");
-configureDatabasePools({
-  host: "database.invalid",
-  port: 5432,
-  name: "imageshow_test",
-  user: "imageshow_test",
-  password: process.env.DATABASE_PASSWORD!
+// A top-level await here lets filtered tests finish before every file registers.
+const databasePools = import("../../../packages/server/src/core/database/pools.ts");
+before(async () => {
+  const { configureDatabasePools } = await databasePools;
+  configureDatabasePools({
+    host: "database.invalid",
+    port: 5432,
+    name: "imageshow_test",
+    user: "imageshow_test",
+    password: process.env.DATABASE_PASSWORD!
+  });
 });
 
 after(async () => {
   const errors: unknown[] = [];
+  const { closeDatabasePools } = await databasePools;
   await closeDatabasePools();
   try {
     await terminateSharedTestProcesses();

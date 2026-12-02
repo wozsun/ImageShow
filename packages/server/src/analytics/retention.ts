@@ -1,9 +1,8 @@
-import type { PoolClient } from "pg";
 import { analyticsEventsOfTier, type AnalyticsClearScope } from "@imageshow/shared/browser";
 import { getRuntimeConfig } from "../config/runtime-config-store.ts";
 import { pool } from "../core/database/pools.ts";
 import { logger } from "../core/logger.ts";
-import { withTransactionOnClient } from "../core/database/transactions.ts";
+import { withTransaction } from "../core/database/transactions.ts";
 import { randomApiMetrics, rawPrunedMetric, rollupMarkerMetric, storeDailyRollup } from "./daily-metrics.ts";
 import { analyticsTimeZone } from "./time-zone.ts";
 
@@ -12,15 +11,6 @@ import { analyticsTimeZone } from "./time-zone.ts";
 // ends; a day is rolled up only after this grace has passed its end.
 const rollupGraceMinutes = 75;
 const pruneBatchSize = 5_000;
-
-async function inTransaction(work: (client: PoolClient) => Promise<void>) {
-  const client = await pool.connect();
-  try {
-    await withTransactionOnClient(client, work);
-  } finally {
-    client.release();
-  }
-}
 
 /**
  * Rolls up every finished local day that has no rollup yet, oldest first,
@@ -60,7 +50,7 @@ export async function rollupFinishedDays(signal: AbortSignal) {
   for (const day of days) {
     signal.throwIfAborted();
     try {
-      await inTransaction((client) => storeDailyRollup(client, day, timeZone));
+      await withTransaction((client) => storeDailyRollup(client, day, timeZone));
       rolledUp += 1;
     } catch (error) {
       if (signal.aborted) throw error;
@@ -167,7 +157,7 @@ export async function pruneExpiredAnalytics(signal: AbortSignal) {
 
 /** Deletes the scope's raw rows and rollups in one transaction. */
 export async function deleteAnalyticsData(scope: AnalyticsClearScope) {
-  await inTransaction(async (client) => {
+  await withTransaction(async (client) => {
     if (scope === "all") {
       await client.query("DELETE FROM visit_event");
       await client.query("DELETE FROM random_api_hourly");

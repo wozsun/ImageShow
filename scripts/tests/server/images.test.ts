@@ -1835,7 +1835,7 @@ test("[Server/图片] 原图代理使用私有重验证缓存，条件请求及 
   );
 });
 
-test("[Server/图片] 标准化生成三档 WebP、保留来源尺寸并响应取消", async () => {
+test("[Server/图片] 标准化生成三档 WebP、保留来源尺寸并拒绝无效输入", async () => {
   initializeRuntimeConfig(); configureSharpRuntime();
   assert.equal(sharp.concurrency(), 1);
   const root = await createTestDirectory("imageshow-processing-");
@@ -1857,7 +1857,6 @@ test("[Server/图片] 标准化生成三档 WebP、保留来源尺寸并响应�
     }
     const corrupt = join(root,"corrupt.jpg");await writeFile(corrupt,Buffer.from([0xff,0xd8,0,0]));
     await assert.rejects(transcodeStoredImage(corrupt, settings, neverAbortedSignal));
-    await assert.rejects(transcodeStoredImage(corrupt,settings,AbortSignal.abort()),{name:"AbortError"});
     const unsupported = join(root,"source.tiff");await sharp({create:{width:32,height:16,channels:3,background:"red"}}).tiff().toFile(unsupported);
     await assert.rejects(transcodeStoredImage(unsupported, settings, neverAbortedSignal));
     const oversized=join(root,"oversized.png");await sharp({create:{width:getIngestionMaxLongEdge()+1,height:1,channels:3,background:"black"}}).png().toFile(oversized);

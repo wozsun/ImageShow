@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { hash } from "node:crypto";
 import type { RuntimeConfig } from "@imageshow/shared/browser";
-import { runtimeConfigFromEnvironment, runtimePaths } from "./bootstrap-env.ts";
+import { runtimePaths } from "./bootstrap-env.ts";
 import {
   readRuntimeConfigFile,
   RuntimeConfigPublicationError,
@@ -9,6 +9,7 @@ import {
 } from "./runtime-config-file.ts";
 import {
   mergeRuntimeConfig,
+  runtimeConfigDefaults,
   type RuntimeConfigPatch
 } from "./runtime-config.ts";
 import { logger } from "../core/logger.ts";
@@ -23,7 +24,7 @@ export function initializeRuntimeConfig() {
   if (runtimeConfig) return runtimeConfig;
 
   const existing = readRuntimeConfigFile();
-  const initial = existing?.config ?? runtimeConfigFromEnvironment();
+  const initial = existing?.config ?? runtimeConfigDefaults();
   if (!existing || existing.needsWriteBack) {
     writeRuntimeConfigFile(initial);
   }

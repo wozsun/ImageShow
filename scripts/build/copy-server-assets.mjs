@@ -36,7 +36,7 @@ async function precompressDir(dir) {
     const file = relative(serverPublic, full).replaceAll("\\", "/");
     if (file === "index.html" || !staticAssetIsCompressible(entry.name)) continue;
     const buffer = await readFile(full);
-    const compressed = await compressStaticAsset(entry.name, buffer);
+    const compressed = await compressStaticAsset(buffer);
     // serverPublic is recreated from the Web build, so there are no stale copies to remove.
     await Promise.all([
       compressed.brotli && writeFile(`${full}.br`, compressed.brotli),

@@ -44,7 +44,6 @@ export function useTwoStepConfirmation<T extends HTMLElement = HTMLElement>(
   return {
     targetRef,
     armed: armed && !disabled && !busy,
-    disarm,
     onBlur: disarm,
     activate(onArm: () => boolean | void, onConfirm: () => void) {
       if (disabled || busy) return;

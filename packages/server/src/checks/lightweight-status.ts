@@ -101,27 +101,15 @@ async function readAdminRedisStatus(): Promise<AdminRedisStatusDto> {
   };
 }
 
-type AdminCheckStatusDependencies = {
-  readPostgresql: typeof readAdminPostgresqlStatus;
-  readRedis: typeof readAdminRedisStatus;
-};
-
-const defaultAdminCheckStatusDependencies: AdminCheckStatusDependencies = {
-  readPostgresql: readAdminPostgresqlStatus,
-  readRedis: readAdminRedisStatus
-};
-
-export async function readAdminCheckStatus(
-  dependencies: AdminCheckStatusDependencies = defaultAdminCheckStatusDependencies
-): Promise<AdminCheckStatusDto> {
+export async function readAdminCheckStatus(): Promise<AdminCheckStatusDto> {
   const [postgresql, redisStatus] = await Promise.all([
     captureAdminCheck(
-      dependencies.readPostgresql,
+      readAdminPostgresqlStatus,
       "query",
       "postgresql_status_failed"
     ),
     captureAdminCheck(
-      dependencies.readRedis,
+      readAdminRedisStatus,
       "command",
       "redis_status_failed"
     )

@@ -6,19 +6,6 @@ import {
 import { ApiError } from "../core/api-error.ts";
 import { pool } from "../core/database/pools.ts";
 
-type PreferenceQueryResult = {
-  rowCount: number | null;
-  rows: Array<{ preferences?: unknown }>;
-};
-
-export type AdminPreferenceQuery = (
-  text: string,
-  values: unknown[]
-) => Promise<PreferenceQueryResult>;
-
-const queryAdminPreferences: AdminPreferenceQuery = async (text, values) =>
-  pool.query(text, values);
-
 function unauthorizedAdmin() {
   return new ApiError(401, "unauthorized", "Unauthorized");
 }
@@ -35,21 +22,18 @@ function isPreferenceSizeViolation(error: unknown) {
   );
 }
 
-export async function readAdminPreferences(
-  username: string,
-  query: AdminPreferenceQuery = queryAdminPreferences
-): Promise<AdminPreferences> {
-  const result = await query("SELECT preferences FROM admin_account WHERE username = $1", [
-    username
-  ]);
+export async function readAdminPreferences(username: string): Promise<AdminPreferences> {
+  const result = await pool.query<{ preferences: unknown }>(
+    "SELECT preferences FROM admin_account WHERE username = $1",
+    [username]
+  );
   if (!result.rowCount) throw unauthorizedAdmin();
   return normalizeAdminPreferences(result.rows[0]?.preferences);
 }
 
 export async function updateAdminPreferences(
   username: string,
-  preferences: AdminPreferences,
-  query: AdminPreferenceQuery = queryAdminPreferences
+  preferences: AdminPreferences
 ): Promise<AdminPreferences> {
   if (serializedPreferenceBytes(preferences) > adminPreferencesMaxBytes) {
     throw new ApiError(
@@ -60,7 +44,7 @@ export async function updateAdminPreferences(
   }
 
   try {
-    const result = await query(
+    const result = await pool.query<{ preferences: unknown }>(
       `UPDATE admin_account
        SET preferences = preferences || $2::jsonb,
            updated_at = now()

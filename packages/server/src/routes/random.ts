@@ -8,7 +8,8 @@ import {
   randomImageSizes,
   randomMethods,
   type RandomApiStatusClass,
-  type RandomImageJsonResponseDto
+  type RandomImageJsonResponseDto,
+  type RuntimeConfig
 } from "@imageshow/shared/browser";
 import { countRandomApiCall, type RandomApiOption } from "../analytics/random-api-counts.ts";
 import { getRuntimeConfig } from "../config/runtime-config-store.ts";
@@ -26,7 +27,8 @@ import { presentRandomJsonItems } from "../random/json-presentation.ts";
 import {
   randomBrightnesses,
   randomRequestDeviceValues,
-  requestedRandomImageCount
+  requestedRandomImageCount,
+  singleQueryValue
 } from "../random/query.ts";
 import { selectRandomImages } from "../random/selection.ts";
 import { resolveReadableObject } from "../storage/objects/access.ts";
@@ -75,7 +77,7 @@ function limitBucket(value: string) {
 }
 
 function randomOptions(query: URLSearchParams): RandomApiOption[] {
-  const given = (option: string) => query.getAll(option).find((value) => value.trim())?.trim();
+  const given = (option: string) => singleQueryValue(query, option)?.trim();
   const options: RandomApiOption[] = [];
   for (const [option, values] of Object.entries(enumeratedOptions)) {
     const value = given(option)?.toLowerCase();
@@ -99,9 +101,9 @@ async function countRandomRequest(c: Context, next: Next) {
   const method = c.req.method;
   if ((method !== "GET" && method !== "HEAD") || !getRuntimeConfig().analytics.enabled) return;
   const query = new URL(c.req.url).searchParams;
-  const requestedMode = query.get("mode")?.trim().toLowerCase();
+  const requestedMode = singleQueryValue(query, "mode")?.trim().toLowerCase();
   const mode = randomMethods.find((value) => value === requestedMode)
-    ?? getRuntimeConfig().site.random_method;
+    ?? c.get("randomDefaultMethod");
   const statusClass = randomStatusClass(c.res.status);
   countRandomApiCall({
     at: Date.now(),
@@ -132,23 +134,24 @@ async function handleRandomImage(c: Context) {
     return apiErrorResponse({ status: 405, message: "Method Not Allowed" });
   }
   const url = new URL(c.req.url);
+  // Rate reservation, selection and accounting share the request's site settings.
+  const site = getRuntimeConfig().site;
+  c.set("randomDefaultMethod", site.random_method);
   c.req.raw.signal.throwIfAborted();
-  // Keep the same quantity cap through rate reservation and image selection.
-  const maxItems = getRuntimeConfig().site.random_max_items;
   if (!requestHasTrustedReferer(c)) {
     const reservation = await reserveRandomRequest(
       requestClientIp(c),
-      requestedRandomImageCount(url.searchParams, maxItems)
+      requestedRandomImageCount(url.searchParams, site.random_max_items)
     );
     if (!reservation.allowed) {
       c.header("Retry-After", String(reservation.retryAfterSeconds));
       throw new ApiError(429, "random_rate_limited", "随机图请求过于频繁，请稍后再试");
     }
   }
-  return respondRandom(c, url, maxItems);
+  return respondRandom(c, url, site);
 }
 
-async function respondRandom(c: Context, url: URL, maxItems: number) {
+async function respondRandom(c: Context, url: URL, site: RuntimeConfig["site"]) {
   const signal = c.req.raw.signal;
   const selection = await withPublicDatabaseRead(signal, (database, databaseSignal) =>
     selectRandomImages(
@@ -157,7 +160,7 @@ async function respondRandom(c: Context, url: URL, maxItems: number) {
       requestClientIp(c),
       databaseSignal,
       database,
-      maxItems
+      site
     )
   );
   if (selection instanceof Response) return selection;

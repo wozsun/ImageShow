@@ -42,14 +42,13 @@ import { ErrorDetails } from "../../components/feedback/ErrorDetails.js";
 function HomeRevealSection({
   armed,
   children,
-  className = "",
-  onAnimationEndCapture,
-  onAnimationIterationCapture,
-  onFocusCapture,
+  className,
   revealVariant,
   ...props
-}: ComponentPropsWithoutRef<"section"> & {
+}: Pick<ComponentPropsWithoutRef<"section">, "aria-live" | "aria-labelledby"> & {
   armed: boolean;
+  children: ReactNode;
+  className: string;
   revealVariant: "state" | "axes" | "theme" | "tags" | "authors";
 }) {
   const { revealImmediately, revealed, revealedImmediately, sectionRef } =
@@ -83,18 +82,13 @@ function HomeRevealSection({
           || finalAxesAnimation) {
           entrance.finish();
         }
-        onAnimationEndCapture?.(event);
       }}
       onAnimationIterationCapture={(event) => {
         if (event.animationName === "home-section-track-glint") {
           entrance.finish();
         }
-        onAnimationIterationCapture?.(event);
       }}
-      onFocusCapture={(event) => {
-        revealImmediately();
-        onFocusCapture?.(event);
-      }}
+      onFocusCapture={revealImmediately}
     >
       {children}
     </section>

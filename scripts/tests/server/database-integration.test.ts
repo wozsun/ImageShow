@@ -287,6 +287,12 @@ const runProcess = (
   return processRunner.runProcess(command, args, runOptions);
 };
 test("[Server/数据库集成] 数据库以单一基线初始化空库并对现有库只读核对 readiness", async (context) => {
+  assert.ok(
+    !selectedStorageIngestionScenario
+      || !selectedDatabaseScenario
+      || selectedDatabaseScenario === "storage-ingestion",
+    `存储/接入子场景 ${selectedStorageIngestionScenario} 与数据库场景 ${selectedDatabaseScenario} 不兼容`
+  );
   const workspace = resolve(import.meta.dirname, "../../..");
   const container = `imageshow-final-db-${randomUUID()}`;
   const redisContainer = `imageshow-final-redis-${randomUUID()}`;

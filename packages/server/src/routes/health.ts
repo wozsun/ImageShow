@@ -8,22 +8,7 @@ import {
   runtimeInitializationIsComplete
 } from "../core/runtime-availability.ts";
 
-type HealthDependencies = {
-  pingDatabase(): Promise<void>;
-  assertRedisFeatures(): Promise<unknown>;
-  initializationComplete?(): boolean;
-};
-
-const defaultHealthDependencies: HealthDependencies = {
-  pingDatabase: assertCoreDatabaseReady,
-  assertRedisFeatures: readRedisOperationalReadiness,
-  initializationComplete: runtimeInitializationIsComplete
-};
-
-export function registerHealthRoutes(
-  app: Hono,
-  dependencies: HealthDependencies = defaultHealthDependencies
-) {
+export function registerHealthRoutes(app: Hono) {
   app.all("/livez", async (c) => {
     if (c.req.method !== "GET")
       return apiErrorResponse({ status: 405, message: "Method Not Allowed" });
@@ -31,13 +16,10 @@ export function registerHealthRoutes(
     return c.json({ message: "ImageShow process is alive", ok: true, status: "alive" });
   });
 
-  app.all("/readyz", (context) => readinessHandler(context, dependencies));
+  app.all("/readyz", readinessHandler);
 }
 
-async function readinessHandler(
-  c: Context,
-  dependencies: HealthDependencies
-) {
+async function readinessHandler(c: Context) {
   if (c.req.method !== "GET")
     return apiErrorResponse({ status: 405, message: "Method Not Allowed" });
   if (new URL(c.req.url).search)
@@ -45,7 +27,7 @@ async function readinessHandler(
       status: 403,
       message: "Forbidden: Query parameters are not allowed on this route"
     });
-  if (dependencies.initializationComplete?.() === false) {
+  if (!runtimeInitializationIsComplete()) {
     return apiErrorResponse({
       status: 503,
       code: "initialization_incomplete",
@@ -54,8 +36,8 @@ async function readinessHandler(
   }
   try {
     await Promise.all([
-      Promise.resolve().then(() => dependencies.pingDatabase()),
-      Promise.resolve().then(() => dependencies.assertRedisFeatures())
+      Promise.resolve().then(() => assertCoreDatabaseReady()),
+      Promise.resolve().then(readRedisOperationalReadiness)
     ]);
     c.header("Cache-Control", noStoreCacheControl);
     return c.json({ message: "ImageShow is healthy", ok: true, status: "healthy" });

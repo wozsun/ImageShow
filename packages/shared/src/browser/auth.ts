@@ -3,6 +3,8 @@ import type { SiteVersionSettings } from "./settings.ts";
 
 // Ordinary clients get up to one minute to solve a login challenge.
 export const altchaSolveTimeoutMs = 60_000;
+// Cap cost × maximum counter so a challenge cannot run for several minutes.
+export const altchaMaximumWorkFactor = 100_000_000;
 
 export type AdminRole = "super" | "image";
 

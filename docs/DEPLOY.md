@@ -18,16 +18,17 @@ ImageShow 由三个容器组成：应用本身、PostgreSQL 数据库和 Redis �
    cp .env.example .env
    ```
 
-2. 编辑 `.env`，填写两个不同的强密码和你的域名（不带 `https://` 和路径）：
+2. 编辑 `.env`，填写两个不同的强密码：
 
    ```ini
    DATABASE_PASSWORD=
    ADMIN_USERNAME=admin
    ADMIN_PASSWORD=
-   SITE_DOMAIN=img.example.com
    ```
 
    管理员密码 8–128 位，需同时包含字母和数字。这个账号只在第一次启动时创建，之后修改 `.env` 不会改变它。
+
+   如需在首次启动时限定域名，可提前在部署目录创建 `data/config.json`，写入 `{"site":{"domain":"img.example.com"}}`。应用会补齐其余默认项并校验配置。
 
 3. 启动：
 
@@ -39,12 +40,12 @@ ImageShow 由三个容器组成：应用本身、PostgreSQL 数据库和 Redis �
    应用只监听本机的 `127.0.0.1:5518`，需要通过反向代理对外提供服务。
 
 4. 把域名解析到服务器，按[配置域名与 HTTPS](#配置域名与-https)设置反向代理。
-5. 打开 `https://img.example.com/admin`，用管理员账号登录并添加图片。
+5. 打开 `https://img.example.com/admin`，用管理员账号登录，在「设置 → 站点配置」填写主站域名 `img.example.com` 并保存。
 
 > [!TIP]
 > **先在本机试用**
 >
-> 把 `SITE_DOMAIN` 留空，启动后直接访问 `http://127.0.0.1:5518/admin`。以后要绑定域名时，在后台「站点配置」中修改。
+> 启动后直接访问 `http://127.0.0.1:5518/admin`。以后要绑定域名时，在后台「站点配置」中修改。
 
 ## 配置域名与 HTTPS
 
@@ -117,7 +118,7 @@ docker compose stop imageshow             # 停止应用
 docker compose up -d imageshow            # 启动应用
 ```
 
-修改 `.env` 后，执行 `docker compose up -d` 重新创建容器才会生效。注意站点设置只在第一次启动时从环境变量生成，之后以配置文件 `data/config.json` 为准；直接修改这个文件后，在后台「站点配置」点击「读取配置文件」或重启应用。
+修改 `.env` 后，执行 `docker compose up -d` 重新创建容器才会生效。站点设置保存在 `data/config.json`；直接修改这个文件后，在后台「站点配置」点击「读取配置文件」或重启应用。
 
 > [!CAUTION]
 > **不要删除数据卷**
@@ -187,7 +188,7 @@ docker compose logs --tail 100 imageshow
 | --- | --- |
 | 容器不是 `healthy` | 看日志中的错误。镜像给启动留出 30 秒宽限；机器较慢时，在 `compose.yaml` 的 `imageshow` 服务下添加 `healthcheck`，只设置更长的 `start_period`（如 `120s`），其余参数沿用镜像设置 |
 | 网页打不开，返回 502 | 应用未启动或代理上游地址写错；确认应用容器在运行、代理指向 `127.0.0.1:5518` |
-| 用域名访问返回 404 | 检查访问域名是否在主站或附加站点域名中，以及 CDN / Nginx 是否保留了正确的 Host；已有配置文件时修改 `SITE_DOMAIN` 不会覆盖它 |
+| 用域名访问返回 404 | 检查访问域名是否在主站或附加站点域名中，以及 CDN / Nginx 是否保留了正确的 Host |
 | 提示 `redis_unavailable` | Redis 未运行或连不上。应用刚启动、尚未完成 Redis 校验时，业务请求返回 503；成功启动后 Redis 短暂中断，部分公开浏览仍可用，后台和需要限流的随机图请求需等它恢复。应用会自动重连。Redis 低于 8.8 时也会出现，日志中的 `missing_commands` 列出缺少的命令 |
 | 图片显示不出来 | 到后台「检查」页查看存储状态；使用云端存储时确认网络和密钥 |
 | 上传大文件失败 | 代理的 `client_max_body_size` 或超时设置太小 |
@@ -213,7 +214,7 @@ docker exec -it imageshow imageshow reset-password <用户名>
 ```bash
 docker run -d --name imageshow --restart unless-stopped \
   -p 127.0.0.1:5518:5518 \
-  -e SITE_DOMAIN=img.example.com -e TZ=UTC \
+  -e TZ=UTC \
   -e ADMIN_USERNAME=admin -e ADMIN_PASSWORD="${ADMIN_PASSWORD:?}" \
   -e DATABASE_HOST=db.example.internal -e DATABASE_NAME=imageshow \
   -e DATABASE_USER=imageshow -e DATABASE_PASSWORD="${DATABASE_PASSWORD:?}" \
@@ -222,7 +223,7 @@ docker run -d --name imageshow --restart unless-stopped \
   wozsun/imageshow:latest
 ```
 
-- 全部环境变量见[配置参考](CONFIG.md#环境变量)。使用 Compose 时，`.env` 中新增的变量还要在 `compose.yaml` 的 `environment` 中写上才会生效。
+- 全部环境变量见[配置参考](CONFIG.md#环境变量)。使用官方 Compose 模板时，在 `.env` 中填写连接信息后重新创建应用容器即可。
 - Redis 请给 ImageShow 单独使用一个逻辑库（`REDIS_DB`），不要与其他程序共用。
 - 外部 Redis 需要密码时使用 `REDIS_PASSWORD`。
 - 数据库账号需要对应用使用的表有 `SELECT`、`INSERT`、`UPDATE`、`DELETE` 权限，初始化空数据库时还需要建表权限。外部 PostgreSQL 需要支持 `client_connection_check_interval`。

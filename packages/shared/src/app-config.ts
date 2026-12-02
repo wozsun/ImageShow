@@ -84,11 +84,7 @@ export const appConfig = {
     // Long-lived admin SSE re-validates its session and writes a keep-alive at
     // this interval; logout closes registered streams at once. Keep it below
     // the reverse proxy read timeout documented for deployment.
-    sseHeartbeatSeconds: 60,
-    altcha: {
-      // Bound the configurable work so a challenge cannot run for several minutes.
-      maximumWorkFactor: 100_000_000
-    }
+    sseHeartbeatSeconds: 60
   },
 
   backgroundJob: {

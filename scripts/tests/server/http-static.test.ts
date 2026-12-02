@@ -2,7 +2,7 @@ import "../support/server-environment.ts";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import test, { before } from "node:test";
+import test from "node:test";
 import { brotliCompressSync, gzipSync, zstdCompressSync } from "node:zlib";
 import { Hono } from "hono";
 import { createTestDirectory } from "../support/test-directory.ts";
@@ -19,9 +19,7 @@ const bodies = {
   gzip: gzipSync(source)
 };
 type Encoding = keyof typeof bodies;
-let app: Hono;
-
-before(async () => {
+async function createStaticTestApp() {
   const directory = await createTestDirectory("http-static-");
   const root = join(directory, "public");
   await mkdir(join(root, "assets", "nested"), { recursive: true });
@@ -41,7 +39,7 @@ before(async () => {
       await writeFile(path + suffix, bodies[encoding]);
     }
   }
-  app = new Hono();
+  const app = new Hono();
   app.onError((error, c) => handleApiError(c, error));
   const handler = serveNegotiatedStatic(root);
   app.use("/assets/*", async (c, next) => {
@@ -57,7 +55,13 @@ before(async () => {
     );
   });
   app.use("/assets/*", async (c, next) => (await serveStaticWithValidators(c, handler)) ?? next());
-});
+  return app;
+}
+
+let staticTestApp: Promise<Hono> | undefined;
+function getStaticTestApp() {
+  return staticTestApp ??= createStaticTestApp();
+}
 
 const cases: Array<[string | undefined, Encoding | 406]> = [
   [undefined, "identity"],
@@ -87,6 +91,7 @@ const cases: Array<[string | undefined, Encoding | 406]> = [
 ];
 
 test("[Server/静态 HTTP] 编码偏好与 GET / HEAD 选择同一可接受表示", async () => {
+  const app = await getStaticTestApp();
   for (const [accept, expected] of cases) {
     for (const method of ["GET", "HEAD"]) {
       const headers = new Headers();
@@ -120,6 +125,7 @@ test("[Server/静态 HTTP] 编码偏好与 GET / HEAD 选择同一可接受表�
 });
 
 test("[Server/静态 HTTP] 缺失高权重副本按剩余偏好回退，缺失文件保持 404", async () => {
+  const app = await getStaticTestApp();
   for (const [file, accept, expected] of [
     ["without-br.js", "br, zstd, gzip", "zstd"],
     ["without-br.js", "br;q=1, gzip;q=0.8, zstd;q=0.2", "gzip"],
@@ -146,6 +152,7 @@ test("[Server/静态 HTTP] 缺失高权重副本按剩余偏好回退，缺失�
 });
 
 test("[Server/静态 HTTP] 静态 HTML 与目录索引保持 MIME 和编码协商", async () => {
+  const app = await getStaticTestApp();
   for (const path of ["/assets/help.html", "/assets/nested/"]) {
     const response = await app.request(path, { headers: { "Accept-Encoding": "zstd" } });
     assert.equal(response.status, 200);
@@ -156,6 +163,7 @@ test("[Server/静态 HTTP] 静态 HTML 与目录索引保持 MIME 和编码协�
 });
 
 test("[Server/静态 HTTP] 各编码验证器与 304、单范围和 If-Range 一致", async () => {
+  const app = await getStaticTestApp();
   const etags = new Set<string>();
   for (const encoding of ["identity", "br", "zstd", "gzip"] as const) {
     const headers = { "Accept-Encoding": encoding };

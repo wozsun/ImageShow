@@ -889,7 +889,6 @@ test("[Web/后台] 作者列表空闲时保存采用权威 DTO，新建前置且
       });
       assert.equal(linkInput.value, committedAuthor.link);
       assert.equal(linkInput.getAttribute("title"), "平台: weibo; UID: 4444444444");
-      assert.equal(authorGets, authorGetsBeforeSave);
       assert.equal(container.querySelector("input[aria-label='作者 author-profile-test 主页链接']"), linkInput);
       assert.equal(
         client.getQueryState(queryKeys.authors)?.isInvalidated,

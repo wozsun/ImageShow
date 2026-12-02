@@ -1,4 +1,5 @@
 import {
+  altchaMaximumWorkFactor,
   builtInSiteIconPath,
   runtimeConfigLimits,
   variantSettingLimits,
@@ -44,7 +45,7 @@ export const settingsSections = {
   },
   altcha: {
     title: "登录验证",
-    description: "工作成本 × 计数上限不能超过 100,000,000，计数下限不能高于上限。"
+    description: `工作成本 × 计数上限不能超过 ${altchaMaximumWorkFactor.toLocaleString("zh-CN")}，计数下限不能高于上限。`
   },
   log: {
     title: "运行日志",

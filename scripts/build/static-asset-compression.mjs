@@ -22,7 +22,7 @@ export function staticAssetIsCompressible(fileName) {
   return staticAssetCompression.precompressPattern.test(fileName);
 }
 
-function compressionResult(rawBytes, { brotli = null, zstd = null, gzip = null } = {}) {
+function compressionResult(rawBytes, { brotli, zstd, gzip }) {
   const brotliBytes = brotli?.length ?? rawBytes;
   const zstdBytes = zstd?.length ?? rawBytes;
   const gzipBytes = gzip?.length ?? rawBytes;
@@ -42,11 +42,8 @@ function compressionResult(rawBytes, { brotli = null, zstd = null, gzip = null }
   };
 }
 
-export async function compressStaticAsset(fileName, source) {
+export async function compressStaticAsset(source) {
   const rawBytes = source.length;
-  if (!staticAssetIsCompressible(fileName)) {
-    return compressionResult(rawBytes);
-  }
 
   const [brotliCandidate, zstdCandidate, gzipCandidate] = await Promise.all([
     brotliAsync(source, {

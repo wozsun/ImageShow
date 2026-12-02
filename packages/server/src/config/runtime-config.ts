@@ -1,7 +1,7 @@
 import { normalizeSchema } from "./normalize-schema.ts";
 import { z } from "zod";
 import { appConfig } from "@imageshow/shared";
-import { randomFallbackDimensions, type RuntimeConfig } from "@imageshow/shared/browser";
+import { altchaMaximumWorkFactor, randomFallbackDimensions, type RuntimeConfig } from "@imageshow/shared/browser";
 import {
   analyticsCollectEventsPerDay,
   analyticsCollectEventsPerMinute,
@@ -196,10 +196,10 @@ const runtimeConfigSchema = z.strictObject({
           path: ["counter_range", 0]
         });
       }
-      if (value.cost * maxCounter > appConfig.authentication.altcha.maximumWorkFactor) {
+      if (value.cost * maxCounter > altchaMaximumWorkFactor) {
         context.addIssue({
           code: "custom",
-          message: `cost * maximum counter must not exceed ${appConfig.authentication.altcha.maximumWorkFactor}`,
+          message: `cost * maximum counter must not exceed ${altchaMaximumWorkFactor}`,
           path: ["counter_range", 1]
         });
       }
