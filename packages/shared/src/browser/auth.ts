@@ -6,11 +6,18 @@ export const altchaSolveTimeoutMs = 60_000;
 // Cap cost × maximum counter so a challenge cannot run for several minutes.
 export const altchaMaximumWorkFactor = 100_000_000;
 
-export type AdminRole = "super" | "image";
+export const managedAdminRoles = ["image", "admin"] as const;
+export type ManagedAdminRole = (typeof managedAdminRoles)[number];
+export type AdminRole = "super" | ManagedAdminRole;
+
+export function isAdminRole(value: unknown): value is AdminRole {
+  return value === "super" || managedAdminRoles.some((role) => role === value);
+}
 
 export const adminPermissions = {
   logsManage: "logs.manage",
   usersManage: "users.manage",
+  siteAdminsManage: "users.manage_site_admins",
   settingsManage: "settings.manage",
   storageManage: "storage.manage",
   imageStorageMigrate: "image.storage.migrate",
@@ -27,6 +34,14 @@ export const adminPermissions = {
 } as const;
 
 export type AdminPermission = (typeof adminPermissions)[keyof typeof adminPermissions];
+
+export function canManageAdminRole(permissions: readonly AdminPermission[], target: AdminRole) {
+  switch (target) {
+    case "image": return permissions.includes(adminPermissions.usersManage);
+    case "admin": return permissions.includes(adminPermissions.siteAdminsManage);
+    case "super": return false;
+  }
+}
 
 export type AuthStateDto =
   | {

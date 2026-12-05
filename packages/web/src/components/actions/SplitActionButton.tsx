@@ -29,6 +29,8 @@ export function SplitActionButton({
   items,
   className = "",
   mainClassName = "",
+  mainType = "button",
+  minMenuWidth,
   disabled = false,
   directMain = false,
   menuTriggerRef: suppliedTriggerRef,
@@ -40,12 +42,14 @@ export function SplitActionButton({
   items: readonly SplitActionItem[];
   className?: string;
   mainClassName?: string;
+  minMenuWidth?: number;
   disabled?: boolean;
-  directMain?: boolean;
   menuTriggerRef?: RefObject<HTMLButtonElement | null>;
   onPreload?: () => void;
-  onActivate: (opener: HTMLButtonElement) => void;
-}) {
+} & (
+  | { mainType?: "button"; directMain?: boolean; onActivate: (opener: HTMLButtonElement) => void }
+  | { mainType: "submit"; directMain?: false; onActivate?: never }
+)) {
   const menuId = useId();
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const mainRef = useRef<HTMLButtonElement | null>(null);
@@ -64,7 +68,7 @@ export function SplitActionButton({
         ? splitRef.current
         : menuTriggerRef.current,
     getSize: () => ({
-      minWidth: window.matchMedia("(min-width: 761px)").matches ? 0 : 150,
+      minWidth: minMenuWidth ?? (window.matchMedia("(min-width: 761px)").matches ? 0 : 150),
       align: "end",
       gap: 0,
       flipThreshold: 180,
@@ -187,7 +191,7 @@ export function SplitActionButton({
   const mainProps = {
     ref: mainRef,
     className: `split-action-main ${mainClassName}`.trim(),
-    type: "button" as const,
+    type: mainType,
     disabled
   };
   return (
@@ -200,7 +204,7 @@ export function SplitActionButton({
         <DirectActivationButton
           {...mainProps}
           onActivate={() => {
-            if (mainRef.current) onActivate(mainRef.current);
+            if (mainRef.current) onActivate?.(mainRef.current);
           }}
         >
           {children}
@@ -208,8 +212,8 @@ export function SplitActionButton({
       ) : (
         <button
           {...mainProps}
-          aria-busy={disabled || undefined}
-          onClick={(event) => onActivate(event.currentTarget)}
+          aria-busy={mainType === "button" && disabled || undefined}
+          onClick={onActivate && ((event) => onActivate(event.currentTarget))}
         >
           {children}
         </button>

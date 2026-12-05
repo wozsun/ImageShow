@@ -53,6 +53,24 @@
   flex: 1 1 300px;
   max-width: 360px;
 }
+/* 密码与生成按钮始终相邻。 */
+.user-create-credentials {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--admin-control-gap);
+  min-width: 0;
+}
+.user-create-credentials {
+  flex: 1 1 370px;
+  max-width: 32rem;
+}
+.user-create-credentials > .user-password-field {
+  min-width: 0;
+}
+.user-create-credentials > button {
+  flex: none;
+  height: var(--admin-control-height);
+}
 /* 密码输入框填满字段包裹，使绝对定位的显示按钮保持在输入框内。 */
 .admin-create-form .password-input input {
   max-width: none;
@@ -128,6 +146,12 @@
   justify-content: flex-end;
 }
 
+.user-delete-action {
+  display: inline-flex;
+}
+.user-delete-action > button:disabled {
+  pointer-events: none;
+}
 .entity-card.is-pinned {
   background: var(--admin-color-entity-surface-pinned);
   border-style: dashed;
@@ -146,6 +170,10 @@
   background: var(--admin-color-role-super-surface);
   color: var(--admin-color-role-super-text);
 }
+.role-admin {
+  background: var(--admin-color-control-surface-muted);
+  color: inherit;
+}
 .role-image {
   background: var(--admin-color-role-image-surface);
   color: var(--admin-color-role-image-text);
@@ -160,5 +188,22 @@
   }
   .admin-create-form > button {
     flex: 1;
+  }
+  .user-create-form > .split-action-button,
+  .user-create-credentials {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+  .user-create-form .split-action-main,
+  .user-create-credentials > .user-password-field {
+    width: auto;
+    flex: 1 1 0;
+  }
+  .user-create-credentials .async-action-label {
+    display: none;
+  }
+  .user-create-credentials > button {
+    width: var(--admin-control-height);
+    padding-inline: 0;
   }
 }

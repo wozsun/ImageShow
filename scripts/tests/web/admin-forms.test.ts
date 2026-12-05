@@ -2223,19 +2223,87 @@ for (const kind of ["user", "storage"] as const) {
     } satisfies StorageBackendAdminDto;
     const data =
       kind === "user"
-        ? { items: [{ username: "reviewer", role: "image" }] }
+        ? { items: [
+            { username: "founder", role: "super" },
+            { username: "colleague", role: "admin" },
+            { username: "site-manager", role: "admin" },
+            { username: "reviewer", role: "image" }
+          ] }
         : { backends: [backend] };
-    client.setQueryData(kind === "user" ? queryKeys.users : queryKeys.storageBackends, data);
+    if ("items" in data && data.items) {
+      client.setQueryData([...queryKeys.users, "super"], data);
+      client.setQueryData([...queryKeys.users, "admin"], {
+        items: data.items.filter((user) => user.role !== "super")
+      });
+    } else {
+      client.setQueryData(queryKeys.storageBackends, data);
+    }
+    const { MemoryRouter } = await import("react-router");
+    const { AuthSessionProvider } = await import("../../../packages/web/src/hooks/useAuthSession.tsx");
+    client.setQueryData(queryKeys.me, {
+      authenticated: true, username: "site-manager", role: "admin", permissions: ["users.manage"]
+    });
     await h.render(
       h.React.createElement(
         QueryClientProvider,
         { client },
-        h.React.createElement(ActionFeedbackProvider, null, h.React.createElement(Component))
+        h.React.createElement(MemoryRouter, { initialEntries: ["/admin"] },
+          h.React.createElement(AuthSessionProvider, null,
+            h.React.createElement(ActionFeedbackProvider, null, h.React.createElement(Component))
+          )
+        )
       )
     );
+    if (kind === "user") {
+      const deleteButtons = () => h.document.querySelectorAll('button[title="删除管理员"]');
+      const createMenu = () => h.document.querySelector<HTMLButtonElement>('[aria-label="更多新建方式"]');
+      assert.equal(deleteButtons().length, 1);
+      const cardFor = (name: string) => h.document.querySelector(`input[title="${name}"]`)?.closest(".user-card");
+      assert.equal(cardFor("founder"), undefined);
+      const ownPassword = () => h.document.querySelector<HTMLButtonElement>('button[title="修改自己的密码"]')!;
+      const selfCard = ownPassword().closest(".user-card")!;
+      assert.equal(selfCard, cardFor("site-manager"));
+      assert.equal(ownPassword().disabled, false);
+      assert.ok(selfCard.querySelector('[title="不能删除"] > button:disabled'));
+      const colleague = cardFor("colleague")!;
+      assert.ok(colleague.querySelector('button[title="重置密码"]:disabled'));
+      assert.ok(colleague.querySelector('button[title="不能删除"]:disabled'));
+      assert.ok(cardFor("reviewer")!.querySelector('button[title="重置密码"]:enabled'));
+      assert.ok(cardFor("reviewer")!.querySelector('button[title="删除管理员"]:enabled'));
+      assert.equal(createMenu(), null);
+      await h.React.act(async () => {
+        client.setQueryData(queryKeys.me, {
+          authenticated: true, username: "founder", role: "super",
+          permissions: ["users.manage", "users.manage_site_admins"]
+        });
+      });
+      await h.flush();
+      assert.equal(deleteButtons().length, 3);
+      assert.equal(ownPassword().closest(".user-card"), cardFor("founder"));
+      assert.ok(ownPassword().closest(".user-card")!.querySelector('[title="不能删除"] > button:disabled'));
+      assert.match(h.document.querySelector('button[type="submit"]')!.textContent!, /新建图片管理员/);
+      const primary = h.document.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+      assert.equal(primary.disabled, true);
+      assert.equal(createMenu()!.disabled, true);
+      await h.React.act(async () => createMenu()!.click());
+      assert.equal(h.document.querySelector('[role="menu"]'), null);
+      await h.React.act(async () => {
+        inputText(h.window, h.document.querySelector<HTMLInputElement>('[placeholder="用户名"]')!, "new-account");
+        inputText(h.window, h.document.querySelector<HTMLInputElement>('input[type="password"]')!, "NewAccount123");
+      });
+      assert.equal(primary.disabled, false);
+      assert.equal(createMenu()!.disabled, false);
+      await h.React.act(async () => createMenu()!.click());
+      const alternate = h.document.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+      assert.equal(alternate.textContent, "新建站点管理员");
+      assert.equal(alternate.disabled, false);
+      await h.React.act(async () => {
+        dispatchDomEvent(h.window, h.document, "keydown", { key: "Escape" });
+      });
+    }
     const entry = () =>
       h.document.querySelector<HTMLButtonElement>(
-        kind === "user" ? 'button[title="删除管理员"]' : ".storage-card-actions .danger-button"
+        kind === "user" ? '.user-card:last-child button[title="删除管理员"]' : ".storage-card-actions .danger-button"
       )!;
     const dialog = () => h.document.querySelector<HTMLFormElement>(".confirm-dialog form")!;
     const confirm = () => dialog().querySelector<HTMLButtonElement>('button[type="submit"]')!;

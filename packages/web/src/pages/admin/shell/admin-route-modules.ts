@@ -26,7 +26,7 @@ export const adminRouteModuleLoaders = {
 export type AdminRouteModuleKey = keyof typeof adminRouteModuleLoaders;
 
 // 工作区页面：相对后台根的地址、页面模块与所需权限。路由注册与首屏加载共用此表，
-// 无权或未列出的地址回到后台根的概览。需要超级管理员权限的页面同时在上方 import 处
+// 无权或未列出的地址回到后台根的概览。需要站点维护权限的页面同时在上方 import 处
 // 声明 `@chunk access: super`：此处的权限只管路由，分块按声明划分权限层。
 const adminRoutes = [
   { path: "", module: "overview" },

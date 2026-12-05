@@ -260,7 +260,7 @@ CREATE TABLE admin_account (
   preferences JSONB NOT NULL DEFAULT '{}'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  CHECK (role IN ('super', 'image')),
+  CHECK (role IN ('super', 'admin', 'image')),
   CHECK (
     char_length(password_hash) BETWEEN 64 AND 512
     AND password_hash ~ '^\$argon2id\$v=[0-9]+\$m=[0-9]+,t=[0-9]+,p=[0-9]+\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+$'

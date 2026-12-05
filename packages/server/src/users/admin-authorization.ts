@@ -8,6 +8,23 @@ import { ApiError } from "../core/api-error.ts";
 
 const rolePermissionGrants = {
   super: new Set<AdminPermission>(Object.values(adminPermissions)),
+  admin: new Set<AdminPermission>([
+    adminPermissions.logsManage,
+    adminPermissions.usersManage,
+    adminPermissions.settingsManage,
+    adminPermissions.storageManage,
+    adminPermissions.imageStorageMigrate,
+    adminPermissions.imageTrashPurge,
+    adminPermissions.tagDelete,
+    adminPermissions.groupDelete,
+    adminPermissions.themeDelete,
+    adminPermissions.authorDelete,
+    adminPermissions.storageMaintenanceMigrate,
+    adminPermissions.storageMaintenanceExecute,
+    adminPermissions.cacheMaintenanceRebuild,
+    adminPermissions.analyticsView,
+    adminPermissions.analyticsManage
+  ]),
   image: new Set<AdminPermission>([adminPermissions.analyticsView])
 } satisfies Record<AdminRole, ReadonlySet<AdminPermission>>;
 

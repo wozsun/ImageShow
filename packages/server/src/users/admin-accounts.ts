@@ -2,30 +2,48 @@ import { pool } from "../core/database/pools.ts";
 import { withTransaction } from "../core/database/transactions.ts";
 import { ApiError } from "../core/api-error.ts";
 import { hashPassword, verifyPassword } from "../core/password.ts";
-import type { AdminUserDto } from "@imageshow/shared/browser";
+import {
+  canManageAdminRole,
+  type AdminRole,
+  type AdminUserDto,
+  type ManagedAdminRole
+} from "@imageshow/shared/browser";
+import { adminPermissionsForRole } from "./admin-authorization.ts";
 import {
   adminCredentialTransitionVersions,
   adminCredentialVersion,
   type AdminCredentialTransitionVersions
 } from "./session-credential.ts";
 
-export async function listAdminAccounts(): Promise<AdminUserDto[]> {
+export async function listAdminAccounts(actorRole: AdminRole): Promise<AdminUserDto[]> {
   return (
     await pool.query(
-      "SELECT username, role FROM admin_account ORDER BY (role <> 'super'), username ASC"
+      `SELECT username, role FROM admin_account
+        WHERE role <> 'super' OR $1 = 'super'
+        ORDER BY (role <> 'super'), username`,
+      [actorRole]
     )
   ).rows as AdminUserDto[];
 }
 
-export async function createImageAdmin(
+function assertCanManageAccount(actorRole: AdminRole, targetRole: AdminRole) {
+  if (!canManageAdminRole(adminPermissionsForRole(actorRole), targetRole)) {
+    throw new ApiError(403, "forbidden", "无权管理该角色的账号");
+  }
+}
+
+export async function createAdminAccount(
+  actorRole: AdminRole,
   username: string,
-  password: string
+  password: string,
+  role: ManagedAdminRole
 ) {
+  assertCanManageAccount(actorRole, role);
   const hash = await hashPassword(password);
   try {
     await pool.query(
-      "INSERT INTO admin_account(username, password_hash, role) VALUES($1, $2, 'image')",
-      [username, hash]
+      "INSERT INTO admin_account(username, password_hash, role) VALUES($1, $2, $3)",
+      [username, hash, role]
     );
   } catch (error) {
     if ((error as { code?: string }).code === "23505") {
@@ -40,14 +58,15 @@ export async function createImageAdmin(
   }
 }
 
-export async function resetImageAdminPassword(
+export async function resetAdminAccountPassword(
+  actorRole: AdminRole,
   username: string,
   password: string
 ) {
   const hash = await hashPassword(password);
   const nextCredentialVersion = adminCredentialVersion(hash);
   return withTransaction(async (client) => {
-    const target = await client.query<{ role: string; password_hash: string }>(
+    const target = await client.query<{ role: AdminRole; password_hash: string }>(
       `SELECT role, password_hash
          FROM admin_account
         WHERE username = $1
@@ -57,14 +76,7 @@ export async function resetImageAdminPassword(
     if (!target.rowCount) {
       throw new ApiError(404, "not_found", "用户不存在");
     }
-    if (target.rows[0].role === "super") {
-      throw new ApiError(
-        409,
-        "super_immutable",
-        "超级管理员的密码无法在此修改",
-        { username }
-      );
-    }
+    assertCanManageAccount(actorRole, target.rows[0].role);
     await client.query(
       "UPDATE admin_account SET password_hash = $2, updated_at = now() WHERE username = $1",
       [username, hash]
@@ -109,9 +121,9 @@ export async function changeAdminPassword(
   });
 }
 
-export async function deleteImageAdmin(username: string) {
+export async function deleteAdminAccount(actorRole: AdminRole, username: string) {
   return withTransaction(async (client) => {
-    const target = await client.query<{ role: string; password_hash: string }>(
+    const target = await client.query<{ role: AdminRole; password_hash: string }>(
       `SELECT role, password_hash
          FROM admin_account
         WHERE username = $1
@@ -121,14 +133,7 @@ export async function deleteImageAdmin(username: string) {
     if (!target.rowCount) {
       throw new ApiError(404, "not_found", "用户不存在");
     }
-    if (target.rows[0].role === "super") {
-      throw new ApiError(
-        409,
-        "super_immutable",
-        "超级管理员不可删除",
-        { username }
-      );
-    }
+    assertCanManageAccount(actorRole, target.rows[0].role);
     await client.query(
       "DELETE FROM admin_account WHERE username = $1",
       [username]

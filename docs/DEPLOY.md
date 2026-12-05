@@ -140,6 +140,20 @@ docker compose up -d imageshow            # 启动应用
 
 应用启动时只检查已有数据库结构，不会自动修改；检查不通过时应用不会就绪，原因见日志。
 
+#### 从 6.9.x 升级到 6.10.0
+
+备份数据库并停止 `imageshow` 应用容器，保持 PostgreSQL 运行。使用数据库所有者连接到本站数据库，在同一事务中更新账号角色约束。下例适用于按项目 schema 安装的数据库：
+
+```sql
+BEGIN;
+ALTER TABLE public.admin_account
+  DROP CONSTRAINT admin_account_role_check,
+  ADD CONSTRAINT admin_account_role_check CHECK (role IN ('super', 'admin', 'image'));
+COMMIT;
+```
+
+保留超级管理员的唯一索引及已有账号。事务成功后启动 6.10.0。若需要回退，先停应用；旧版只支持 `super` 和 `image`，须先妥善处理升级后新建的 `admin` 账号并恢复旧角色约束，再启动旧镜像。
+
 ### 定期检查
 
 - 站点能打开，图片能显示，管理员能登录。

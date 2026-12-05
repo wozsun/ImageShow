@@ -1,6 +1,18 @@
 import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { type AdminUsersResponseDto, adminApiBasePath, slugPattern, type AdminUserDto } from "@imageshow/shared/browser";
+import { useNavigate } from "react-router";
+import {
+  adminApiBasePath,
+  adminBasePath,
+  canManageAdminRole,
+  slugPattern,
+  type AdminRole,
+  type AdminUserDto,
+  type AdminUsersResponseDto,
+  type ManagedAdminRole
+} from "@imageshow/shared/browser";
+import { useAuthSessionQuery } from "../../../hooks/useAuthSession.js";
+import { SplitActionButton } from "../../../components/actions/SplitActionButton.js";
 import { api, isApiClientError } from "../../../lib/api/client.js";
 import { AdminIcon } from "../../../components/icon/AdminIcon.js";
 import { AsyncActionButton } from "../../../components/actions/AsyncActionButton.js";
@@ -28,6 +40,12 @@ import { useAsyncActionStatus } from "../../../hooks/useAsyncActionStatus.js";
 import { FieldError } from "../../../components/form/FieldError.js";
 import "../../../styles/admin/entity.css";
 
+const roleLabels = {
+  super: "超级管理员",
+  admin: "站点管理员",
+  image: "图片管理员"
+} satisfies Record<AdminRole, string>;
+
 const generatePasswordPresentation = {
   idle: { icon: "shuffle-line", label: "生成随机密码" },
   pending: { icon: "shuffle-line", label: "正在生成密码" },
@@ -44,6 +62,10 @@ const resetPasswordPresentation = {
 
 export function UserAdmin() {
   const client = useQueryClient();
+  const navigate = useNavigate();
+  const { data: auth } = useAuthSessionQuery();
+  const permissions = auth?.authenticated ? auth.permissions : [];
+  const canAppointAdmin = canManageAdminRole(permissions, "admin");
   const {
     data,
     error: listError,
@@ -51,7 +73,7 @@ export function UserAdmin() {
     isFetching,
     refetch
   } = useQuery<AdminUsersResponseDto>({
-    queryKey: queryKeys.users,
+    queryKey: [...queryKeys.users, auth?.authenticated && auth.role],
     queryFn: ({ signal }) => api(`${adminApiBasePath}/users`, { signal })
   });
   const users = data?.items ?? [];
@@ -76,17 +98,10 @@ export function UserAdmin() {
       || createAction.pending
       || generatePasswordStatus.pending;
 
-  const create = async (event: FormEvent) => {
-    event.preventDefault();
+  const createDisabled = createFormBusy || !usernameValid || !isValidAdminPassword(password);
+  const create = async (role: ManagedAdminRole) => {
     const name = username.trim();
-    if (
-      !usernameValid ||
-      !isValidAdminPassword(password) ||
-      Boolean(mutation) ||
-      createAction.pending ||
-      generatePasswordStatus.pending
-    )
-      return;
+    if (createDisabled) return;
     if (users.some((user) => user.username === name)) {
       setCreateError("用户名已存在");
       return;
@@ -97,7 +112,7 @@ export function UserAdmin() {
       try {
         await api(`${adminApiBasePath}/users`, {
           method: "POST",
-          body: JSON.stringify({ username: name, password })
+          body: JSON.stringify({ username: name, password, role })
         });
         setUsername("");
         setPassword("");
@@ -148,6 +163,13 @@ export function UserAdmin() {
     }
   };
 
+  const createLabel = (
+    <>
+      <AdminIcon name="user-add-line" />
+      <StableButtonLabel idle="新建图片管理员" busyText="新建中" busy={createAction.pending} />
+    </>
+  );
+
   return (
     <section
       ref={workspaceToolbarRef}
@@ -155,10 +177,16 @@ export function UserAdmin() {
     >
       <WorkspaceHeader
         title="用户管理"
-        description={`共 ${users.length} 个管理员${isFetching ? " · 加载中" : ""} · 在此新增与管理图片管理员`}
+        description={`共 ${users.length} 个管理员${isFetching ? " · 加载中" : ""}`}
       />
       <WorkspaceToolbar>
-        <form className="admin-create-form" onSubmit={create}>
+        <form
+          className="admin-create-form user-create-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void create("image");
+          }}
+        >
           <div className="admin-create-field entity-slug-field">
             <input
               className="entity-create-slug"
@@ -175,34 +203,49 @@ export function UserAdmin() {
             />
             <FieldError message={usernameError} announce />
           </div>
-          <div className="admin-create-field user-password-field">
-            <PasswordInput
-              value={password}
-              onChange={setPassword}
-              placeholder={`密码（${passwordPolicyHint}）`}
+          <div className="user-create-credentials">
+            <div className="admin-create-field user-password-field">
+              <PasswordInput
+                value={password}
+                onChange={setPassword}
+                placeholder={`密码（${passwordPolicyHint}）`}
+                disabled={createFormBusy}
+                maxLength={128}
+                autoComplete="new-password"
+                ariaInvalid={passwordInvalid}
+              />
+              <FieldError message={passwordInvalid ? passwordPolicyHint : null} />
+            </div>
+            <AsyncActionButton
+              type="button"
+              className="button secondary"
+              status={generatePasswordStatus.status}
+              presentation={generatePasswordPresentation}
               disabled={createFormBusy}
-              maxLength={128}
-              autoComplete="new-password"
-              ariaInvalid={passwordInvalid}
+              onClick={() => void generatePassword()}
             />
-            <FieldError message={passwordInvalid ? passwordPolicyHint : null} />
           </div>
-          <AsyncActionButton
-            type="button"
-            className="button secondary"
-            status={generatePasswordStatus.status}
-            presentation={generatePasswordPresentation}
-            disabled={createFormBusy}
-            onClick={() => void generatePassword()}
-          />
-          <button
-            className="button"
-            type="submit"
-            disabled={createFormBusy || !usernameValid || !isValidAdminPassword(password)}
-          >
-            <AdminIcon name="user-add-line" />
-            <StableButtonLabel idle="新建图片管理员" busyText="新建中" busy={createAction.pending} />
-          </button>
+          {canAppointAdmin ? (
+            <SplitActionButton
+              mainClassName="button secondary"
+              menuLabel="更多新建方式"
+              mainType="submit"
+              disabled={createDisabled}
+              minMenuWidth={192}
+              items={[{
+                id: "admin",
+                label: "新建站点管理员",
+                icon: "user-add-line",
+                onSelect: () => void create("admin")
+              }]}
+            >
+              {createLabel}
+            </SplitActionButton>
+          ) : (
+            <button className="button secondary" type="submit" disabled={createDisabled}>
+              {createLabel}
+            </button>
+          )}
         </form>
       </WorkspaceToolbar>
       <WorkspaceScrollBody>
@@ -211,6 +254,9 @@ export function UserAdmin() {
             <UserCard
               key={user.username}
               user={user}
+              isSelf={auth?.authenticated === true && auth.username === user.username}
+              canManage={canManageAdminRole(permissions, user.role)}
+              onChangeOwnPassword={() => void navigate(`${adminBasePath}/account`)}
               onResetPassword={(trigger) => {
                 resetPasswordTriggerRef.current = trigger;
                 setResetting(user);
@@ -231,7 +277,7 @@ export function UserAdmin() {
       {confirmDelete && (
         <ConfirmDialog
           title="删除管理员"
-          description={`删除图片管理员「${confirmDelete.username}」，该账号将无法再登录，此操作无法撤销。`}
+          description={`删除${roleLabels[confirmDelete.role]}「${confirmDelete.username}」，该账号将无法再登录，此操作无法撤销。`}
           confirmLabel="删除"
           requireFinalConfirmation
           pendingIcon="delete-bin-5-line"
@@ -242,7 +288,7 @@ export function UserAdmin() {
       )}
       {resetting && (
         <ResetPasswordModal
-          username={resetting.username}
+          user={resetting}
           returnFocusRef={resetPasswordTriggerRef}
           onClose={() => setResetting(null)}
           onError={(error) => reportAdminUiError("user_admin.reset_password", error)}
@@ -255,57 +301,60 @@ export function UserAdmin() {
 
 function UserCard({
   user,
+  isSelf,
+  canManage,
+  onChangeOwnPassword,
   onResetPassword,
   onDelete
 }: {
   user: AdminUserDto;
+  isSelf: boolean;
+  canManage: boolean;
+  onChangeOwnPassword: () => void;
   onResetPassword: (trigger: HTMLButtonElement) => void;
   onDelete: () => void;
 }) {
-  const isSuper = user.role === "super";
   return (
-    <div className={`entity-card user-card${isSuper ? " is-pinned" : ""}`}>
+    <div className={`entity-card user-card${user.role === "super" ? " is-pinned" : ""}`}>
       <div className="entity-card-row">
         <SlugChip value={user.username} ariaLabel="用户名" />
-        <span className={`role-badge ${isSuper ? "role-super" : "role-image"}`}>
-          {isSuper ? "超级管理员" : "图片管理员"}
+        <span className={`role-badge role-${user.role}`}>
+          {roleLabels[user.role]}
         </span>
       </div>
       <div className="entity-card-foot">
-        {isSuper ? (
-          <span className="muted">不可修改</span>
-        ) : (
-          <>
-            <button
-              className="icon"
-              type="button"
-              title="重置密码"
-              onClick={(event) => onResetPassword(event.currentTarget)}
-            >
-              <AdminIcon name="key-2-line" />
-            </button>
-            <button
-              className="icon danger-button is-subtle"
-              type="button"
-              title="删除管理员"
-              onClick={onDelete}
-            >
-              <AdminIcon name="delete-bin-6-line" />
-            </button>
-          </>
-        )}
+        <button
+          className="icon"
+          type="button"
+          title={isSelf ? "修改自己的密码" : "重置密码"}
+          disabled={!isSelf && !canManage}
+          onClick={isSelf ? onChangeOwnPassword : (event) => onResetPassword(event.currentTarget)}
+        >
+          <AdminIcon name="key-2-line" />
+        </button>
+        <span className="user-delete-action" title={canManage ? undefined : "不能删除"}>
+          <button
+            className={canManage ? "icon danger-button is-subtle" : "icon"}
+            type="button"
+            title={canManage ? "删除管理员" : "不能删除"}
+            disabled={!canManage}
+            onClick={onDelete}
+          >
+            <AdminIcon name="delete-bin-6-line" />
+          </button>
+        </span>
       </div>
     </div>
   );
 }
 
 function ResetPasswordModal({
-  username,
+  user,
   returnFocusRef,
   onClose,
   onError
 }: {
-  username: string;
+  user: AdminUserDto;
   returnFocusRef: RefObject<HTMLElement | null>;
   onClose: () => void;
   onError: (error: unknown) => void;
@@ -322,7 +371,7 @@ function ResetPasswordModal({
     if (!isValidAdminPassword(password) || resetPasswordStatus.pending) return;
     const succeeded = await resetPasswordStatus.run(async () => {
       try {
-        await api(`${adminApiBasePath}/users/${encodeURIComponent(username)}/password`, {
+        await api(`${adminApiBasePath}/users/${encodeURIComponent(user.username)}/password`, {
           method: "POST",
           body: JSON.stringify({ password })
         });
@@ -351,7 +400,7 @@ function ResetPasswordModal({
             <div>
               <h2 id={titleId}>重置密码</h2>
               <p id={descriptionId}>
-                为图片管理员「{username}」设置新密码（{passwordPolicyHint}）。
+                为{roleLabels[user.role]}「{user.username}」设置新密码（{passwordPolicyHint}）。
               </p>
             </div>
             <button

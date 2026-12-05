@@ -1,7 +1,8 @@
 import type { Context, Next } from "hono";
-import type {
-  AdminLoginResultDto,
-  AdminRole
+import {
+  isAdminRole,
+  type AdminLoginResultDto,
+  type AdminRole
 } from "@imageshow/shared/browser";
 import { randomBytes } from "node:crypto";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -81,7 +82,7 @@ function storedAdminSession(value: unknown): StoredAdminSession | null {
     Object.keys(candidate).length !== 4 ||
     typeof candidate.username !== "string" ||
     typeof candidate.csrf !== "string" ||
-    (candidate.role !== "super" && candidate.role !== "image") ||
+    !isAdminRole(candidate.role) ||
     !credentialVersions
   )
     return null;

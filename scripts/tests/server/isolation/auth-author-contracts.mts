@@ -414,6 +414,56 @@ await runIntegrationScenario(async (runtime) => {
     logger.info = originalInfo;
     logger.warn = originalWarn;
   }
+  const initialAdmin = { cookie: "imageshow_session=" + sessionId, csrf };
+  const rolePassword = "RoleManagement123!";
+  const signIn = async (username: string, password: string) => {
+    const response = await loginRequest(username, password);
+    assert.equal(response.status, 200);
+    const cookie = response.headers.get("set-cookie")!.split(";")[0]!;
+    return { cookie, csrf: (await response.json()).csrf_token as string };
+  };
+  const accountRequest = async (
+    actor: typeof initialAdmin, path: string, expectedStatus: number, body?: unknown
+  ) => {
+    const response = await fullApp.request(`http://${host}/api/admin/${path}`, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { host, cookie: actor.cookie, "x-csrf-token": actor.csrf, "content-type": "application/json" },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) })
+    });
+    assert.equal(response.status, expectedStatus, await response.clone().text());
+    return response;
+  };
+  const siteAccount = { username: "site-manager", role: "admin", password: rolePassword };
+  const imageAccount = { username: "image-manager", role: "image", password: rolePassword };
+  await accountRequest(initialAdmin, "users", 400, { ...siteAccount, role: "super" });
+  await accountRequest(initialAdmin, "users", 200, siteAccount);
+  await accountRequest(initialAdmin, "users/integration-admin/delete", 403, {});
+  const manager = await signIn(siteAccount.username, rolePassword);
+  const superList = await (await accountRequest(initialAdmin, "users", 200)).json();
+  const managerList = await (await accountRequest(manager, "users", 200)).json();
+  assert.ok(superList.items.some((user: { role: string }) => user.role === "super"));
+  assert.deepEqual(managerList.items, superList.items.filter((user: { role: string }) => user.role !== "super"));
+  assert.equal((await (await accountRequest(manager, "auth/me", 200)).json()).role, "admin");
+  await accountRequest(manager, "settings/runtime", 200);
+  await accountRequest(manager, "users", 403, { ...siteAccount, username: "another-manager" });
+  for (const name of ["integration-admin", siteAccount.username]) {
+    await accountRequest(manager, `users/${name}/password`, 403, { password: rolePassword });
+    await accountRequest(manager, `users/${name}/delete`, 403, {});
+  }
+  await accountRequest(manager, "users", 200, imageAccount);
+  const imageManager = await signIn(imageAccount.username, rolePassword);
+  await accountRequest(imageManager, "settings/runtime", 403);
+  await accountRequest(imageManager, "users", 403);
+  await accountRequest(imageManager, "users", 403, { ...imageAccount, username: "another-image" });
+  const newPassword = "UpdatedRolePassword123!";
+  await accountRequest(manager, "users/image-manager/password", 200, { password: newPassword });
+  await accountRequest(manager, "users/image-manager/delete", 200, {});
+  await accountRequest(initialAdmin, "users/site-manager/password", 200, { password: newPassword });
+  await accountRequest(manager, "settings/runtime", 401);
+  const updatedManager = await signIn(siteAccount.username, newPassword);
+  await accountRequest(initialAdmin, "users/site-manager/delete", 200, {});
+  await accountRequest(updatedManager, "settings/runtime", 401);
+
   const preferenceRequest = (body?: unknown, authenticated = true, csrfToken = csrf) =>
     preferenceApp.request("http://imageshow.test/api/admin/preferences", {
       method: body === undefined ? "GET" : "PATCH",

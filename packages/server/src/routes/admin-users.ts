@@ -10,6 +10,7 @@ import {
 } from "../core/http/responses.ts";
 import { readJsonBody } from "../core/http/json-body.ts";
 import { requireAdminPermission } from "../users/admin-authorization.ts";
+import { adminSessionOf } from "../core/http/admin-session-context.ts";
 import { redis } from "../core/redis/client.ts";
 import { adminUsernameInput } from "../users/credentials.ts";
 import { parse } from "./validation/parse.ts";
@@ -18,10 +19,10 @@ import {
   userPasswordInput
 } from "./validation/users.ts";
 import {
-  createImageAdmin,
-  deleteImageAdmin,
+  createAdminAccount,
+  deleteAdminAccount,
   listAdminAccounts,
-  resetImageAdminPassword
+  resetAdminAccountPassword
 } from "../users/admin-accounts.ts";
 import {
   adminSessionRedisClient,
@@ -36,21 +37,22 @@ export function registerAdminUserRoutes(app: Hono) {
 
   app.get(`${adminApiBasePath}/users`, async (c) => {
     const response = {
-      items: await listAdminAccounts()
+      items: await listAdminAccounts(adminSessionOf(c).role)
     } satisfies AdminUsersResponseDto;
     return privateCacheableApiSuccess(c, response);
   });
 
   app.post(`${adminApiBasePath}/users`, async (c) => {
     const input = parse(userCreateInput, await readJsonBody(c));
-    await createImageAdmin(input.username, input.password);
+    await createAdminAccount(adminSessionOf(c).role, input.username, input.password, input.role);
     return c.json(apiSuccess());
   });
 
   app.post(`${adminApiBasePath}/users/:username/password`, async (c) => {
     const username = parse(adminUsernameInput, c.req.param("username"));
     const input = parse(userPasswordInput, await readJsonBody(c));
-    const [staleCredentialVersion, validCredentialVersion] = await resetImageAdminPassword(
+    const [staleCredentialVersion, validCredentialVersion] = await resetAdminAccountPassword(
+      adminSessionOf(c).role,
       username,
       input.password
     );
@@ -64,7 +66,7 @@ export function registerAdminUserRoutes(app: Hono) {
 
   app.post(`${adminApiBasePath}/users/:username/delete`, async (c) => {
     const username = parse(adminUsernameInput, c.req.param("username"));
-    const staleCredentialVersion = await deleteImageAdmin(username);
+    const staleCredentialVersion = await deleteAdminAccount(adminSessionOf(c).role, username);
     await invalidateCommittedAdminSessionsByUsername(sessionRedis, username, {
       operation: "account_delete",
       staleCredentialVersion

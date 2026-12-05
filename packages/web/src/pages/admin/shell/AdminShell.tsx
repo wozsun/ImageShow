@@ -100,7 +100,6 @@ export function AdminShell({ siteHeaderName }: { siteHeaderName: string }) {
       />
     );
   }
-  const role = data.role === "super" ? "super" : "image";
   const logout = async () => {
     try {
       await api(`${adminApiBasePath}/auth/logout`, { method: "POST" });
@@ -113,7 +112,7 @@ export function AdminShell({ siteHeaderName }: { siteHeaderName: string }) {
   };
   return (
     <AuthenticatedAdminShell
-      role={role}
+      role={data.role}
       permissions={data.permissions}
       username={data.username}
       serverPreferences={data.preferences}

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  managedAdminRoles,
   adminPreferenceValueOptions,
   adminPreferencesMaxBytes
 } from "@imageshow/shared/browser";
@@ -10,6 +11,7 @@ import {
 
 export const userCreateInput = z.strictObject({
   username: adminUsernameInput,
+  role: z.enum(managedAdminRoles),
   password: adminPasswordInput
 });
 
