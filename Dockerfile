@@ -1,10 +1,8 @@
-ARG NPM_VERSION=12.2.3
+FROM node:26 AS node-base
+# Require explicit approval for dependency install scripts with the bundled npm.
+ENV NPM_CONFIG_STRICT_ALLOW_SCRIPTS=true
 
-FROM node:26.14.0 AS node-base
-ARG NPM_VERSION
-RUN npm install --global npm@${NPM_VERSION}
-
-FROM node-base AS deps
+FROM node-base AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/package.json
@@ -12,8 +10,6 @@ COPY packages/server/package.json packages/server/package.json
 COPY packages/web/package.json packages/web/package.json
 RUN npm ci --workspace @imageshow/shared --workspace @imageshow/server --workspace @imageshow/web --include-workspace-root=false
 
-FROM deps AS build
-WORKDIR /app
 COPY . .
 RUN npm run build
 
@@ -24,15 +20,13 @@ COPY packages/shared/package.json packages/shared/package.json
 COPY packages/server/package.json packages/server/package.json
 RUN npm ci --omit=dev --workspace @imageshow/shared --workspace @imageshow/server --include-workspace-root=false
 
-FROM node:26.14.0-slim AS runtime
-ARG NPM_VERSION
+FROM node:26-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production \
     MALLOC_ARENA_MAX=2
 RUN apt-get update \
     && apt-get install -y --no-install-recommends gosu \
-    && rm -rf /var/lib/apt/lists/* \
-    && npm install --global npm@${NPM_VERSION}
+    && rm -rf /var/lib/apt/lists/*
 COPY --chown=node:node --from=build /app/package.json ./
 COPY --chown=node:node --from=prod-deps /app/node_modules ./node_modules
 COPY --chown=node:node --from=build /app/packages/shared/package.json ./packages/shared/package.json
