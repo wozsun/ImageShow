@@ -492,7 +492,6 @@ test("[Web/内容接入] 异步提交仅发送冻结意图并由 pair 状态完�
     assert.equal(calls.length, 1);
     assert.equal(calls[0]?.path, ingestionCommitPath);
     const body = JSON.parse(String(calls[0]?.init.body));
-    assert.equal(body.items.length, 2);
     assert.equal("created_by" in body.items[0], false);
     assert.deepEqual(
       body.items.map((item: Record<string, unknown>) => [

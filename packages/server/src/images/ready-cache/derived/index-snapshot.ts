@@ -23,13 +23,12 @@ function parseDerivedIndexMeta(
   kind: ReadyImageDerivedIndexKind
 ) {
   const expectedFields = kind === "attribute" ? 5 : 4;
-  const lastAccessed = kind === "attribute" ? raw.last_accessed : null;
   if (
     Object.keys(raw).length !== expectedFields ||
     !/^\d+$/u.test(raw.applied_revision ?? "") ||
     !Number.isFinite(Date.parse(raw.built_at ?? "")) ||
     (kind === "attribute"
-      && !Number.isFinite(Date.parse(lastAccessed ?? ""))) ||
+      && !Number.isFinite(Date.parse(raw.last_accessed ?? ""))) ||
     !/^[0-9a-f]{32}$/u.test(raw.instance_token ?? "")
   ) {
     return null;
@@ -40,8 +39,6 @@ function parseDerivedIndexMeta(
     : {
         revision: raw.applied_revision,
         count,
-        builtAt: raw.built_at,
-        lastAccessed,
         instanceToken: raw.instance_token
       };
 }

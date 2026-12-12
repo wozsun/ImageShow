@@ -460,12 +460,8 @@ test("[Web/后台] 后台颜色偏好在首个布局观察前接管 bootstrap �
   const matchMedia = (query: string) => ({
     matches: false,
     media: query,
-    onchange: null,
-    addListener() {},
-    removeListener() {},
     addEventListener() {},
-    removeEventListener() {},
-    dispatchEvent: () => true
+    removeEventListener() {}
   });
   Object.assign(window, { matchMedia });
 
@@ -533,12 +529,8 @@ test("[Web/后台] 动画关闭捕获最新回调并在请求阶段冻结完成�
   const matchMedia = (query: string) => ({
     matches: reduceMotion && query.includes("prefers-reduced-motion"),
     media: query,
-    onchange: null,
-    addListener() {},
-    removeListener() {},
     addEventListener() {},
-    removeEventListener() {},
-    dispatchEvent: () => true
+    removeEventListener() {}
   });
   Object.assign(window, { matchMedia });
   const installedGlobals = {
@@ -847,12 +839,8 @@ test("[Web/后台] 共享 FacetSelector 在原按钮位置内联搜索并保持 
   const matchMedia = (query: string) => ({
     matches: false,
     media: query,
-    onchange: null,
-    addListener() {},
-    removeListener() {},
     addEventListener() {},
-    removeEventListener() {},
-    dispatchEvent: () => true
+    removeEventListener() {}
   });
   class TestResizeObserver {
     observe() {}
@@ -1432,12 +1420,8 @@ test("[Web/后台] 后台图片筛选在临界视口保持清空、无障碍名�
             (maxWidth ? width <= Number(maxWidth) : true) &&
             (minWidth ? width >= Number(minWidth) : true)),
         media: query,
-        onchange: null,
-        addListener() {},
-        removeListener() {},
         addEventListener() {},
-        removeEventListener() {},
-        dispatchEvent: () => true
+        removeEventListener() {}
       };
     };
     class TestResizeObserver {

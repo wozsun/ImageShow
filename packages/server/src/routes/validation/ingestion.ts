@@ -38,7 +38,7 @@ function ingestionDraftUrlField(field: IngestionDraftUrlField) {
       });
       return z.NEVER;
     })
-    .default("");
+    .optional();
 }
 
 export const ingestionSessionIdInput = z
@@ -49,10 +49,12 @@ const ingestionMetadataInput = imageMetadataCreateInput.extend({
   tags: normalizedImageTagSlugsSchema.optional().default([])
 });
 
-const ingestionDraftMetadataInput = ingestionMetadataInput.extend({
+const ingestionDraftMetadataInput = z.strictObject({
+  ...imageMetadataUpdateFields,
+  tags: normalizedImageTagSlugsSchema.optional(),
   original: ingestionDraftUrlField("original"),
   source: ingestionDraftUrlField("source")
-});
+}).refine((metadata) => Object.keys(metadata).length > 0, "草稿更新需要至少一个属性");
 
 const ingestionTimeFields = {
   image_time: z.string().trim().min(1).max(64).optional(),
@@ -302,6 +304,16 @@ const ingestionActionMetadataInput = z
     "应用到全部必须包含至少一个属性"
   );
 
+const ingestionDraftChangeInput = z.strictObject({
+  before: ingestionActionMetadataInput,
+  after: ingestionActionMetadataInput
+}).refine(
+  ({ before, after }) =>
+    Object.keys(before).length === Object.keys(after).length
+    && Object.keys(before).every((key) => Object.hasOwn(after, key)),
+  "撤销前后的属性必须一致"
+);
+
 export const ingestionQueueActionInput = z
   .strictObject({
     queue: z.enum(ingestionQueueTypes),
@@ -313,7 +325,10 @@ export const ingestionQueueActionInput = z
       .max(appConfig.ingestionRuntime.tokenMaxBytes)
       .optional(),
     metadata: ingestionActionMetadataInput.optional(),
-    items: z.array(ingestionPairInput).min(1).max(ingestionBatchHardLimit).optional(),
+    record_history: z.literal(true).optional(),
+    history_id: z.string().regex(/^[A-Za-z0-9_-]{32}$/).optional(),
+    items: z.array(ingestionPairInput.extend({ change: ingestionDraftChangeInput.optional() }))
+      .min(1).max(ingestionBatchHardLimit).optional(),
     max_semantic_revision: z.number().int().nonnegative()
       .max(Number.MAX_SAFE_INTEGER)
       .optional()
@@ -326,13 +341,34 @@ export const ingestionQueueActionInput = z
         message: "应用到全部需要 metadata"
       });
     }
+    const restoring = value.action === "restore_metadata";
+    if (value.record_history && value.action !== "apply_metadata") {
+      context.addIssue({ code: "custom", path: ["record_history"], message: "只有批量属性操作可记录历史" });
+    }
+    if (value.history_id && (!restoring || value.items || value.continuation)) {
+      context.addIssue({ code: "custom", path: ["history_id"], message: "历史记录仅用于单批撤销或重做，不能同时指定任务" });
+    }
+    if (restoring && !value.items && !value.history_id) {
+      context.addIssue({
+        code: "custom",
+        path: ["items"],
+        message: "撤销或重做需要指定任务和属性变化"
+      });
+    }
     if (value.items) {
       addDuplicateIngestionPairIssues(value.items, context);
-      if (value.action !== "apply_metadata" || value.continuation) {
+      if ((!restoring && value.action !== "apply_metadata") || value.continuation) {
         context.addIssue({
           code: "custom",
           path: ["items"],
           message: "精确任务集合只用于属性动作，不能同时携带分页游标"
+        });
+      }
+      if (value.items.some((item) => Boolean(item.change) !== restoring)) {
+        context.addIssue({
+          code: "custom",
+          path: ["items"],
+          message: "逐项属性变化仅用于撤销或重做，每个任务都需提供"
         });
       }
     }

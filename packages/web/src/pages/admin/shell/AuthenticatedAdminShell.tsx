@@ -160,7 +160,7 @@ function AuthenticatedAdminLayout({
           <AdminNavigationLinks entries={navigation.main} variant="desktop" />
         </div>
         <OverlayScrollbar targetRef={navScrollRef} />
-        <div className="admin-nav-divider logout-divider" role="separator" />
+        <div className="admin-nav-divider" role="separator" />
         <AdminNavigationLinks entries={navigation.account} variant="desktop" />
         <button className="logout-button" type="button" onClick={() => void onLogout()}>
           <AdminIcon name="logout-box-r-line" />

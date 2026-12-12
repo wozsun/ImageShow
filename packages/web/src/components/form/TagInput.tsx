@@ -8,6 +8,7 @@ import {
   type KeyboardEvent
 } from "react";
 import {
+  imageTagLimit,
   unsetSelector,
   vocabularyDisplayNameMaxLength,
   type FacetOptionDto
@@ -69,6 +70,7 @@ export function TagInput({
   const [activeIndex, setActiveIndex] = useState(-1);
   const imeSession = useImeInputSession(text);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const full = value.length >= imageTagLimit;
   const {
     wrapRef,
     scrollRef,
@@ -256,7 +258,7 @@ export function TagInput({
 
   const addTag = (raw: string) => {
     const tag = parseFacetSlug(raw);
-    if (tag === null
+    if (full || tag === null
       || tag === unsetSelector
       || selected.has(tag)) return false;
     onChange([...value, tag]);
@@ -455,10 +457,10 @@ export function TagInput({
             updateQuery(event.currentTarget.value);
           }}
           onKeyDown={disabled ? undefined : handleKey}
-          placeholder={value.length ? "" : placeholder}
-          readOnly={disabled}
+          placeholder={full ? `最多 ${imageTagLimit} 个标签` : value.length ? "" : placeholder}
+          readOnly={disabled || full}
           tabIndex={disabled ? -1 : undefined}
-          aria-disabled={disabled || undefined}
+          aria-disabled={disabled || full || undefined}
           aria-label={ariaLabel}
           role="combobox"
           aria-expanded={suggestionOpen && !closing}

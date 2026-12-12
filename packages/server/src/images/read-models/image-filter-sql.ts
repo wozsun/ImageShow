@@ -13,7 +13,7 @@ export type ImageFilterSqlInput = {
 };
 
 /** Keyset boundary on the image ID, which also orders images by image time. */
-export type ImageIdBound = {
+type ImageIdBound = {
   comparison: "<" | ">";
   id: string;
 };

@@ -430,7 +430,6 @@ await runIntegrationScenario(async (runtime) => {
   );
   assert.equal(backendOverflowReport.migration.missing, 101);
   assert.equal(backendOverflowReport.migration.error_count, 101);
-  assert.equal(backendOverflowReport.migration.error_samples.length, 100);
   assert.deepEqual(
     backendOverflowReport.migration.error_samples.map(({ id }) => id),
     [...backendOverflowIds].sort().slice(0, 100),

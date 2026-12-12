@@ -190,7 +190,6 @@ await runIntegrationScenario(async (runtime) => {
     })
   )[0];
   assert.equal(cancelledMissing.status, "discarded");
-  assert.ok(cancelledMissing.status === "discarded");
   assert.equal(
     (await ingestionRepository.readSession(cancelOwner, cancelledMissing.session_id))?.status,
     "discarded"
@@ -199,8 +198,8 @@ await runIntegrationScenario(async (runtime) => {
   assert.equal(cancelledQueue.metadata.total, 0);
   assert.equal(cancelledQueue.items.length, 0);
   assert.equal(
-    JSON.stringify(await ingestionRepository.discoverRunnable()).includes(
-      cancelledMissing.session_id
+    (await ingestionRepository.discoverRunnablePage(0, 0)).items.some(
+      ({ session }) => session.session_id === cancelledMissing.session_id
     ),
     false
   );

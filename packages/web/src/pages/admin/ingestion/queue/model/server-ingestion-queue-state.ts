@@ -1,5 +1,6 @@
 import type {
   IngestionQueueEventDto,
+  IngestionQueueMetadataEventDto,
   IngestionQueueSnapshotDto,
   IngestionQueueSummaryDto,
   IngestionSessionPairDto,
@@ -168,6 +169,47 @@ function replaceItem(
   } satisfies ServerIngestionQueueBaseline;
 }
 
+function mergeMetadataBatch(
+  baseline: ServerIngestionQueueBaseline,
+  event: IngestionQueueMetadataEventDto
+): IngestionQueueMutationMerge {
+  if (event.revision <= baseline.revision) return { kind: "ignored", baseline };
+  const start = event.revision - event.items.length;
+  if (!event.items.length || start > baseline.revision || !event.action_watermark) {
+    return { kind: "reload", baseline };
+  }
+  const items = baseline.items.slice();
+  const positions = new Map(items.map((item, index) => [item.session_id, index]));
+  // A snapshot may already include the beginning of this batch.
+  for (let i = baseline.revision - start; i < event.items.length; i++) {
+    const [sessionId, imageId, version, patchIndex] = event.items[i]!;
+    const index = positions.get(sessionId);
+    if (index === undefined) continue;
+    const current = items[index]!;
+    const patch = event.patches[patchIndex];
+    if (!patch || current.status === "completed" || version !== current.version + 1 ||
+      imageId.toLowerCase() !== current.image_id.toLowerCase()) return { kind: "reload", baseline };
+    items[index] = {
+      ...current,
+      version,
+      progress_seq: 0,
+      last_semantic_revision: start + i + 1,
+      metadata: { ...current.metadata, ...patch }
+    };
+  }
+  return {
+    kind: "accepted",
+    baseline: {
+      ...baseline,
+      items,
+      revision: event.revision,
+      lastAcceptedOrder: event.last_accepted_order,
+      summary: event.summary,
+      actionWatermark: event.action_watermark
+    }
+  };
+}
+
 /**
  * Merge one live event into a page captured by a stable snapshot. A semantic
  * gap or any membership change invalidates only this bounded page; progress
@@ -175,8 +217,9 @@ function replaceItem(
  */
 export function mergeIngestionQueueMutation(
   baseline: ServerIngestionQueueBaseline,
-  event: Extract<IngestionQueueEventDto, { type: "mutation" }>
+  event: Extract<IngestionQueueEventDto, { type: "mutation" | "metadata" }>
 ): IngestionQueueMutationMerge {
+  if (event.type === "metadata") return mergeMetadataBatch(baseline, event);
   const index = baseline.items.findIndex((item) => item.session_id === event.session.session_id);
   const current = index < 0 ? undefined : baseline.items[index];
 

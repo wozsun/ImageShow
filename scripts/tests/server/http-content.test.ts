@@ -131,7 +131,6 @@ test("[Server/内容 HTTP] 编码并发有界、只处理最新等待内容且�
   assert.equal(calls.length, 2);
   for (const call of calls.slice()) call.resolve(Buffer.from("old encoding"));
   await setImmediate();
-  assert.equal(calls.length, 4);
   assert.deepEqual(
     calls.map((call) => call.source),
     [a, a, c, c]

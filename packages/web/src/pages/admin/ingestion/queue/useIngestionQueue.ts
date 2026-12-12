@@ -3,6 +3,7 @@ import {
   ingestionBatchHardLimit,
   ingestionQueueSnapshotMaxItems,
   type IngestionQueueActionResultDto,
+  type IngestionQueueMetadataEventDto,
   type IngestionQueueTerminalEventItemDto,
   type ServerIngestionItemDto,
   type IngestionQueueSummaryDto,
@@ -10,6 +11,11 @@ import {
   type IngestionSessionPairDto
 } from "@imageshow/shared/browser";
 import { IngestionPreviews } from "./ingestion-previews.js";
+import {
+  canClearIngestionAttribute,
+  classificationOverrideFor,
+  draftWithDetectedClassification
+} from "./model/ingestion-attribute-policy.js";
 import type { IngestionJob, IngestionAttributeDefaults } from "./model/ingestion-job.js";
 
 import {
@@ -62,13 +68,18 @@ import {
   type ResolvedServerJobTarget
 } from "./model/ingestion-release-projection.js";
 import type { ClearableImageAttribute } from "../../../../lib/image-draft.js";
-import { canClearIngestionAttribute } from "./model/ingestion-attribute-policy.js";
 
 type CapturedAttributeTarget = Pick<
   IngestionJob,
   "id" | "attemptKey" | "sessionId" | "imageId" | "serverAcceptedOrder"
 > & {
   retired?: boolean;
+};
+
+export type IngestionDraftTarget = {
+  id?: string;
+  attemptKey?: string;
+  pair?: IngestionSessionPairDto;
 };
 
 function browserResourceReleasePatch(job: IngestionJob) {
@@ -130,6 +141,22 @@ export function useIngestionQueue(
   // Confirmation retains identities only. Drafts and execution remain owned
   // by this queue and the existing canonical/draft synchronization owners.
   const attributeTargetsRef = useRef(new Set<Map<string, CapturedAttributeTarget>>());
+  // A local edit can outlive its card. Bind that exact attempt once, before
+  // a subsequent page change can drop it from the mounted queue.
+  const unboundDraftTargets = useRef(new Map<string, IngestionDraftTarget>());
+  useEffect(() => {
+    if (!displayed) unboundDraftTargets.current.clear();
+  }, [displayed]);
+  const draftTarget = useCallback((job: IngestionJob): IngestionDraftTarget => {
+    if (ingestionJobHasServerAuthority(job) && job.sessionId && job.imageId) {
+      return { pair: { session_id: job.sessionId, image_id: job.imageId } };
+    }
+    const previous = unboundDraftTargets.current.get(job.id);
+    if (previous?.attemptKey === job.attemptKey) return previous;
+    const target = { id: job.id, attemptKey: job.attemptKey };
+    unboundDraftTargets.current.set(job.id, target);
+    return target;
+  }, []);
   const handoffsRef = useRef(new IngestionHandoffs());
   const resolvedReleaseTargetsRef = useRef(new Map<string, ResolvedServerJobTarget>());
   const failedResolvedReleaseRecoveriesRef = useRef(
@@ -143,7 +170,7 @@ export function useIngestionQueue(
     const current = stateRef.current;
     const next = reduceIngestionQueue(current, action);
     if (next === current) return false;
-    const attributeJobs = attributeTargetsRef.current.size
+    const attributeJobs = attributeTargetsRef.current.size || unboundDraftTargets.current.size
       ? new Map(next.jobs.map((job) => [job.id, job]))
       : null;
     for (const targets of attributeTargetsRef.current) {
@@ -174,6 +201,21 @@ export function useIngestionQueue(
       }
     }
     const previousJobs = new Map(current.jobs.map((job) => [job.id, job]));
+    for (const [id, target] of unboundDraftTargets.current) {
+      const job = attributeJobs?.get(id);
+      const binding = action.type === "bind-server" && action.id === id
+        && previousJobs.get(id)?.attemptKey === target.attemptKey
+        ? action.binding
+        : job && job.attemptKey === target.attemptKey && ingestionJobHasServerAuthority(job)
+          ? job
+          : null;
+      if (binding?.sessionId && binding.imageId) {
+        target.pair = { session_id: binding.sessionId, image_id: binding.imageId };
+      }
+      if (target.pair || !job || job.attemptKey !== target.attemptKey) {
+        unboundDraftTargets.current.delete(id);
+      }
+    }
     for (const job of next.jobs) previewsRef.current.replace(previousJobs.get(job.id), job);
     stateRef.current = next;
     jobsRef.current = next.jobs;
@@ -321,6 +363,31 @@ export function useIngestionQueue(
     },
     [projectRetainedServerOwner]
   );
+  const observeMetadataBatch = useCallback((event: IngestionQueueMetadataEventDto) => {
+    const projections = new Map<string, (job: IngestionJob) => IngestionJob>();
+    event.items.forEach(([session_id, image_id, version, index], offset) => {
+      const patch = event.patches[index];
+      if (!patch) throw new Error("队列属性事件缺少对应的属性");
+      const revision = event.revision - event.items.length + offset + 1;
+      projections.set(serverIngestionPairKey({ session_id, image_id }), (job) => {
+        if (job.serverVersion !== version - 1 || !canClearIngestionAttribute(job) ||
+          (job.serverSemanticRevision ?? 0) >= revision) return job;
+        const detected = job.detectedClassification;
+        const updated = { ...job.draft, ...patch };
+        const draft = job.serverDraftPending ? job.draft
+          : detected ? draftWithDetectedClassification(updated, detected) : updated;
+        return {
+          ...job,
+          draft,
+          classificationOverride: classificationOverrideFor(draft, detected),
+          serverVersion: version,
+          serverSemanticRevision: revision,
+          serverProgressSeq: 0
+        };
+      });
+    });
+    projectRetainedServerOwners(projections);
+  }, [projectRetainedServerOwners]);
   const scheduleCompletedIngestionInvalidation = completedInvalidation.schedule;
   const localJobs = useMemo(
     () => state.jobs.filter((job) => !ingestionJobHasServerAuthority(job)),
@@ -361,7 +428,8 @@ export function useIngestionQueue(
     includeItems: includedServerItems,
     onCompletedIngestions: observeCompletedIngestions,
     onCompletedIngestionReceipt: observeCompletedIngestionReceipt,
-    onServerIngestionItem: observeServerIngestionItem
+    onServerIngestionItem: observeServerIngestionItem,
+    onMetadataBatch: observeMetadataBatch
   });
   completedInvalidation.setQueueIdle(
     server.status === "ready" &&
@@ -580,6 +648,9 @@ export function useIngestionQueue(
     reportError: reportDraftError,
     observeCompletedIngestions
   });
+  useEffect(() => {
+    if (!displayed) draftSync.focusDraftJob(null);
+  }, [displayed, draftSync.focusDraftJob]);
   const promoteReconnectOwners = useCallback((pairKeys: ReadonlySet<string>) => {
     const promoted = new Set<string>();
     let changed = false;
@@ -901,7 +972,7 @@ export function useIngestionQueue(
       } else {
         resolveCoveredHandoff(pairKey);
       }
-      return next;
+      return existing ? next : draftSync.restorePendingDraft(next);
     });
     for (const item of snapshotItems) {
       const pairKey = serverIngestionPairKey(item);
@@ -965,6 +1036,7 @@ export function useIngestionQueue(
     dispatch,
     acceptedDisplayPairsKey,
     draftSync.ensureJobSnapshot,
+    draftSync.restorePendingDraft,
     retireInvalidPairs,
     handoffs.resolveExternalStatuses,
     handoffs.hasExternalPair,
@@ -1099,7 +1171,10 @@ export function useIngestionQueue(
     [dispatch]
   );
 
-  const captureBrowserActionJobs = useCallback((predicate: (job: IngestionJob) => boolean) => {
+  const captureBrowserActionJobs = useCallback((
+    predicate: (job: IngestionJob) => boolean,
+    includePendingDrafts = false
+  ) => {
     const serverRevision = serverConnectionRef.current.revision;
     const candidates = [
       ...stateRef.current.jobs,
@@ -1111,6 +1186,7 @@ export function useIngestionQueue(
     for (const job of candidates) {
       if (
         ingestionJobHasServerAuthority(job) &&
+        !(includePendingDrafts && job.serverDraftPending) &&
         !ingestionJobAwaitsActionCoverage(job, serverRevision)
       )
         continue;
@@ -1422,6 +1498,7 @@ export function useIngestionQueue(
   const setPage = useCallback(
     (next: number | ((current: number) => number)) => {
       const page = typeof next === "function" ? next(stateRef.current.page) : next;
+      if (page !== stateRef.current.page) draftSync.focusDraftJob(null);
       dispatch({
         type: "set-page",
         page,
@@ -1429,7 +1506,7 @@ export function useIngestionQueue(
         totalItems: totalItemsRef.current
       });
     },
-    [dispatch, pageSize]
+    [dispatch, pageSize, draftSync.focusDraftJob]
   );
 
   const projectResolvedServerJobs = useCallback(
@@ -1757,11 +1834,15 @@ export function useIngestionQueue(
     setPage,
     appendJobs,
     captureBrowserActionJobs,
+    draftTarget,
     updateJob,
     observeCompletedIngestions,
     flushCompletedIngestionInvalidations,
     updateJobs,
     updateJobDraft: draftSync.updateJobDraft,
+    focusDraftJob: draftSync.focusDraftJob,
+    refreshDraftTimer: draftSync.refreshDraftTimer,
+    reverseUnsentDraft: draftSync.reverseUnsentDraft,
     flushPendingUpdates: draftSync.flushPendingUpdates,
     // Bulk retry needs complete ownership before it can prove every item failed.
     pendingAuthorityHandoff: handoffs.pending

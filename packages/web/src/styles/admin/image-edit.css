@@ -205,7 +205,30 @@
   }
   .image-editor-modal > header .image-editor-restore-button {
     min-height: 44px;
-    padding-inline: 12px;
+    padding-inline: 8px;
+  }
+  .image-editor-header-actions {
+    gap: 4px;
+  }
+  .image-editor-restore-button > .app-icon {
+    display: none;
+  }
+  @media (max-width: 360px) {
+    .image-editor-restore-button > span {
+      display: none;
+    }
+    .image-editor-restore-button > .app-icon {
+      display: block;
+    }
+    .image-editor-modal > header .image-editor-restore-button {
+      width: 44px;
+    }
+    .is-mobile-fullscreen > .image-editor-modal > header h2 {
+      font-size: 17px;
+    }
+  }
+  .image-editor-modal > header {
+    gap: 6px;
   }
   .image-editor-modal > footer .image-editor-resource-actions {
     gap: 6px;

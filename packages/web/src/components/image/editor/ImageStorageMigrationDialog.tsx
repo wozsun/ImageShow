@@ -211,11 +211,11 @@ export function ImageStorageMigrationDialog({
               </p>
             )}
             {!isLoading && !isError && options.length === 1 && (
-              <p className="notice-line">
+              <p>
                 当前只有一个已启用的存储后端。若要迁往其他位置，请先在“存储管理”中配置并启用目标后端；停用后端上的图片仍可迁入当前目标，已在目标后端的图片会跳过。
               </p>
             )}
-            <p className="notice-line">
+            <p>
               迁移会复制对象与缩略图到目标后端、更新引用，并删除源副本。
             </p>
             {error && (

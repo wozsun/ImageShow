@@ -1,8 +1,4 @@
-import {
-  useState,
-  type Dispatch,
-  type SetStateAction
-} from "react";
+import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { ImageTrashResponseDto, EditableImageSnapshotDto } from "@imageshow/shared/browser";
 import { useAsyncActionStatus } from "../../../hooks/useAsyncActionStatus.js";
@@ -13,10 +9,8 @@ import {
   invalidateImageDataAfterTrash
 } from "../../../lib/api/query-invalidation.js";
 import { reportAdminUiError } from "../../../lib/ui/error-reporting.js";
-import type { ImageMetadataSessionState } from "./image-metadata-session.js";
 import {
   imageTrashIdsNeedingSnapshot,
-  pruneImageMetadataSessionAfterTrash,
   reconcileImageEditorTrash,
   type ImageEditorTrashOutcome
 } from "./image-editor-trash.js";
@@ -36,11 +30,11 @@ function unresolvedTrashMessage(
 }
 
 export function useImageEditorTrashAction({
-  setSession,
+  onPrune,
   onTrashCommitted,
   publicImageMembershipHandled
 }: {
-  setSession: Dispatch<SetStateAction<ImageMetadataSessionState>>;
+  onPrune: (ids: string[]) => void;
   onTrashCommitted: (imageIds: string[]) => void | Promise<void>;
   publicImageMembershipHandled: boolean;
 }) {
@@ -83,10 +77,7 @@ export function useImageEditorTrashAction({
         authoritativeItems
       );
       if (outcome.trashedIds.length) {
-        setSession((current) => pruneImageMetadataSessionAfterTrash(
-          current,
-          outcome.trashedIds
-        ));
+        onPrune(outcome.trashedIds);
 
         // Local membership changes must precede invalidation so an active public
         // detail query is disabled before its now-404 projection is cancelled.

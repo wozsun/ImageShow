@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import { ingestionBatchHardLimit, type IngestionSessionPairDto } from "@imageshow/shared/browser";
+import type { DraftRecorder } from "./useIngestionDraftHistory.js";
 import {
   imageAttributeClearPatch,
   type PrepareImageAttributeClear
@@ -29,7 +30,13 @@ export function useIngestionQueueSubmitActions({
     metadata?: Parameters<IngestionQueueController["actions"]["freeze"]>[1]
   ) => CapturedServerAction;
 }) {
-  const applyDefaultsToQueue = useCallback(() => {
+  const applyDefaultsToQueue = useCallback(async (record?: DraftRecorder, resume?: FrozenIngestionQueueAction) => {
+    const options = { blockUi: false, onBatchResult: record?.batch, onUnconfirmed: record?.onUnconfirmed };
+    if (resume) {
+      // Replay the same page without reapplying local edits or expanding the scope.
+      await queue.actions.run(resume, queue.flushPendingUpdates, options);
+      return;
+    }
     const summary = queue.server.summary;
     const serverAction = captureServerAction(
       "apply_metadata",
@@ -43,15 +50,17 @@ export function useIngestionQueueSubmitActions({
       return;
     }
     const localJobs = queue.captureBrowserActionJobs(() => true);
+    const recordLocal = record?.captureLocal();
     queue.applyDefaultsToLocalJobs(defaults, localJobs);
+    recordLocal?.();
     if (serverAction.frozen) {
-      void queue.actions.run(
+      await queue.actions.run(
         serverAction.frozen,
         queue.flushPendingUpdates,
-        { blockUi: false }
+        options
       );
     } else {
-      void queue.flushPendingUpdates().catch(() => undefined);
+      await queue.flushPendingUpdates().catch(() => undefined);
     }
   }, [
     captureServerAction,
@@ -77,22 +86,26 @@ export function useIngestionQueueSubmitActions({
       return;
     }
     const serverAction = capturedServerAction.frozen;
-    const localJobs = queue.captureBrowserActionJobs((job) =>
-      ingestionJobCanStartCommit(job, job.commitIntent ? "resume" : "new")
+    // Saving a pending draft advances it past the click watermark. Submit
+    // those exact ready cards with their new versions, alongside handoffs.
+    const localJobs = queue.captureBrowserActionJobs(
+      (job) => ingestionJobCanStartCommit(job, job.commitIntent ? "resume" : "new"),
+      true
     );
-    const commitCapturedLocalJobs = () =>
-      localJobs.length ? commitJobs(localJobs) : Promise.resolve(false);
     if (!serverAction) {
-      const committed = await commitCapturedLocalJobs();
-      if (committed) onDone();
+      if (localJobs.length && await commitJobs(localJobs)) onDone();
       return;
     }
     let localCommitted = false;
+    const prepareCommit = async () => {
+      localCommitted = await commitJobs(localJobs);
+      if (!localCommitted && queue.hasPendingDraftUpdates()) {
+        throw new Error("草稿尚未同步，请重试提交");
+      }
+    };
     const result = await queue.actions.run(
       serverAction,
-      async () => {
-        localCommitted = await commitCapturedLocalJobs();
-      },
+      localJobs.length ? prepareCommit : queue.flushPendingUpdates,
       {
         onSettled: async () => {
           // HTTP acknowledgement can precede the SSE summary. Keep the action
@@ -109,13 +122,18 @@ export function useIngestionQueueSubmitActions({
     commitJobs,
     queue.actions,
     queue.captureBrowserActionJobs,
+    queue.flushPendingUpdates,
+    queue.hasPendingDraftUpdates,
     queue.server.refresh,
     queue.server.recoverAfterSuccessfulAction,
     queue.server.summary?.ready,
     queue.server.status
   ]);
 
-  const prepareAttributeClear: PrepareImageAttributeClear = (field) => {
+  const prepareAttributeClear = (
+    field: Parameters<PrepareImageAttributeClear>[0],
+    record?: DraftRecorder
+  ) => {
     const summary = queue.server.summary;
     const metadata = imageAttributeClearPatch(field);
     const frozen = queue.actions.freeze("apply_metadata", metadata);
@@ -142,7 +160,9 @@ export function useIngestionQueueSubmitActions({
       apply: async () => {
         if (disposed) throw new Error("当前清空范围已失效，请重新选择");
         if (!prepared) {
+          const recordLocal = record?.captureLocal();
           const pairs = local.apply();
+          recordLocal?.();
           const exactBatches: typeof pending = [];
           for (let offset = 0; offset < pairs.length; offset += ingestionBatchHardLimit) {
             const exact = queue.actions.freeze("apply_metadata", metadata);
@@ -176,7 +196,9 @@ export function useIngestionQueueSubmitActions({
             current.frozen = { ...retry, items: current.retryItems };
             current.retryItems = undefined;
           }
-          const result = await queue.actions.run(current.frozen, queue.flushPendingUpdates);
+          const result = await queue.actions.run(current.frozen, queue.flushPendingUpdates, {
+            onBatchResult: record?.batch
+          });
           if (!result) throw new Error("队列操作结果尚未确认，请重试；已完成的修改会保留");
           const failures = result.items.filter((item) => item.status === "failed");
           if (failures.length) {

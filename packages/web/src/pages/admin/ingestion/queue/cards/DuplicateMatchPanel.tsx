@@ -38,7 +38,7 @@ export function DuplicateMatchPanel({
       <div className="duplicate-body">
         <div className="duplicate-list">
           {!libraryItems.length && (
-            <small className="duplicate-loading">正在读取图库中的重复图片…</small>
+            <small>正在读取图库中的重复图片…</small>
           )}
           {libraryItems.map((item) => (
             <button

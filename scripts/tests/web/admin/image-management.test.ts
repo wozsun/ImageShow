@@ -316,12 +316,8 @@ test("[Web/后台] 图片详情根据链接显示原图并保持来源、标题�
   const matchMedia = (query: string) => ({
     matches: false,
     media: query,
-    onchange: null,
-    addListener() {},
-    removeListener() {},
     addEventListener() {},
-    removeEventListener() {},
-    dispatchEvent: () => true
+    removeEventListener() {}
   });
   Object.assign(window, {
     requestAnimationFrame,
@@ -673,12 +669,8 @@ test("[Web/后台] 作者列表空闲时保存采用权威 DTO，新建前置且
   const matchMedia = (query: string) => ({
     matches: false,
     media: query,
-    onchange: null,
-    addListener() {},
-    removeListener() {},
     addEventListener() {},
-    removeEventListener() {},
-    dispatchEvent: () => true
+    removeEventListener() {}
   });
   Object.assign(window, {
     matchMedia,

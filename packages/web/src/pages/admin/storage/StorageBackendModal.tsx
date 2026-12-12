@@ -321,7 +321,7 @@ export function StorageBackendModal({
             ) : (
               <>
                 {locationLocked && (
-                  <p className="notice-line" role="note">
+                  <p role="note">
                     此后端仍有 {locationUsage}。Bucket / 根目录已锁定； 如需改变请先
                     {locationUnlockGuidance}。Endpoint 仍可修改，
                     保存时服务端会证明新旧地址指向同一命名空间；验证失败会保留原配置。

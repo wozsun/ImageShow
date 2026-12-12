@@ -25,6 +25,7 @@ import {
 } from "./sessions/intent-store.ts";
 import {
   IngestionQueueListenerHub,
+  type IngestionQueueMutation,
   type IngestionQueueListener
 } from "./sessions/listener-hub.ts";
 import type {
@@ -54,7 +55,6 @@ import {
   discoverExpiredIngestionSessions,
   discoverExpiryIngestionSessionPage,
   discoverRunnableIngestionSessionPage,
-  discoverRunnableIngestionSessions,
   readIngestionQueueSnapshot,
   scanIngestionQueueAction
 } from "./queue/store.ts";
@@ -69,6 +69,7 @@ type UploadIntentPair = Readonly<Pick<
 >>;
 
 type MutateSemanticOptions = Readonly<{
+  metadataBatch?: IngestionQueueMutation["metadataBatch"];
   allowStaleSemanticNoOp?: boolean;
   completedItem?: CompletedIngestionImageDto;
 }>;
@@ -90,6 +91,19 @@ export class IngestionSessionRepository {
     listener: IngestionQueueListener
   ) {
     return this.#listeners.subscribe(owner, queue, listener);
+  }
+
+  async saveDraftHistory(key: string, id: string, body: string) {
+    const lifetimeSeconds = 30 * 60;
+    const byteLimit = 64 * 1024 * 1024;
+    if (Buffer.byteLength(body) > byteLimit) return false;
+    await this.#run("imageshowSaveDraftHistory", key, id, body, lifetimeSeconds, byteLimit, 128);
+    return true;
+  }
+
+  async takeDraftHistory(key: string, id: string) {
+    const value = await this.#run("imageshowTakeDraftHistory", key, id);
+    return value === null ? null : redisReplyString(value, "draft history");
   }
 
   async createUploadIntent(intent: UploadIntentSnapshot) {
@@ -327,6 +341,7 @@ export class IngestionSessionRepository {
         kind: "semantic",
         metadata: result.metadata,
         session: result.session,
+        ...(options.metadataBatch ? { metadataBatch: options.metadataBatch } : {}),
         ...(eventCompletedItem
           ? { completedItem: eventCompletedItem }
           : {})
@@ -554,10 +569,6 @@ export class IngestionSessionRepository {
       }
     }
     return result;
-  }
-
-  discoverRunnable(limit = appConfig.ingestionRuntime.ingestionSessionScanBatchSize) {
-    return discoverRunnableIngestionSessions(this.#run, limit);
   }
 
   discoverRunnablePage(

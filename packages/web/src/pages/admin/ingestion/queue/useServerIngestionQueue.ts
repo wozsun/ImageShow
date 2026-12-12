@@ -69,6 +69,7 @@ export function useServerIngestionQueue(
       receipt: IngestionQueueTerminalEventItemDto & { status: "completed" }
     ) => void;
     onServerIngestionItem?: (item: ServerIngestionItemDto) => void;
+    onMetadataBatch?: (event: Extract<IngestionQueueEventDto, { type: "metadata" }>) => void;
   }>
 ) {
   const [view, setView] = useState<ServerIngestionQueueView>(() =>
@@ -116,6 +117,9 @@ export function useServerIngestionQueue(
   const onServerIngestionItem = useEffectEvent(
     (item: ServerIngestionItemDto) => input.onServerIngestionItem?.(item)
   );
+  const onMetadataBatch = useEffectEvent(
+    (event: Extract<IngestionQueueEventDto, { type: "metadata" }>) => input.onMetadataBatch?.(event)
+  );
   const isDisplayed = useEffectEvent(() => input.displayed);
   const generationCounterRef = useRef(0);
 
@@ -155,7 +159,8 @@ export function useServerIngestionQueue(
       postTriggerReason: null
     };
     let immediateSnapshotFollowup = false;
-    let buffered: Array<Extract<IngestionQueueEventDto, { type: "mutation" }>> = [];
+    type Mutation = Extract<IngestionQueueEventDto, { type: "mutation" | "metadata" }>;
+    let buffered: Mutation[] = [];
     let bufferedAuthorityBaseline: ServerIngestionQueueBaseline | null = null;
     let snapshotRecoveryAttempt = 0;
     let snapshotRecoveryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -872,11 +877,13 @@ export function useServerIngestionQueue(
       try {
         const event = parseServerIngestionQueueEvent(
           message.data,
-          "mutation",
+          message.type === "metadata" ? "metadata" : "mutation",
           input.queue
-        ) as Extract<IngestionQueueEventDto, { type: "mutation" }>;
+        ) as Mutation;
         if (!actionScope) return;
-        if (event.session.status === "completed"
+        if (event.type === "metadata") {
+          onMetadataBatch(event);
+        } else if (event.session.status === "completed"
           && "completed_item" in event.session) {
           // Completion invalidation belongs to the queue owner, not to the
           // bounded page. A completed mutation outside this page still changes
@@ -975,6 +982,7 @@ export function useServerIngestionQueue(
       source = next;
       next.addEventListener("ready", handleReady as EventListener);
       next.addEventListener("mutation", handleMutation as EventListener);
+      next.addEventListener("metadata", handleMutation as EventListener);
       next.addEventListener("ping", handlePing as EventListener);
       next.addEventListener("error", handleError);
     }

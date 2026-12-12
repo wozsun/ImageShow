@@ -19,7 +19,7 @@ export function useIngestionCommit(options: {
     id: string,
     decision: "upload" | "confirmed"
   ) => Promise<boolean>;
-  flushPendingUpdates: () => Promise<void>;
+  flushPendingUpdates: (commitJobs: readonly IngestionJob[]) => Promise<void>;
   observeCompletedIngestions: (entries: readonly CompletedIngestionObservation[]) => void;
   onDone: () => void;
 }) {
@@ -46,7 +46,7 @@ export function useIngestionCommit(options: {
       setBusy(true);
       try {
         try {
-          await flushPendingUpdates();
+          await flushPendingUpdates(jobs);
         } catch {
           return false;
         }

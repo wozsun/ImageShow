@@ -17,16 +17,13 @@ const defaultResultDurationMs = defaultUiFeedbackDurationMs;
 export function useAsyncActionStatus({
   minimumPendingMs = defaultMinimumPendingMs,
   resultDurationMs = defaultResultDurationMs,
-  successDurationMs = resultDurationMs,
-  errorDurationMs = resultDurationMs
+  successDurationMs = resultDurationMs
 }: {
   minimumPendingMs?: number;
   /** null 表示两种结果均由页面本身呈现，最短进行态结束后直接回到 idle。 */
   resultDurationMs?: number | null;
   /** 单独覆盖成功态；适用于成功后关闭弹窗或出现新内容的操作。 */
   successDurationMs?: number | null;
-  /** 单独覆盖失败态；通常保留默认值以便原位重试。 */
-  errorDurationMs?: number | null;
 } = {}) {
   const [status, setStatus] = useState<AsyncActionStatus>("idle");
   const runningRef = useRef(false);
@@ -79,7 +76,7 @@ export function useAsyncActionStatus({
         const nextStatus = successful && !operationFailed ? "success" : "error";
         const nextDurationMs = nextStatus === "success"
           ? successDurationMs
-          : errorDurationMs;
+          : resultDurationMs;
         if (nextDurationMs === null || nextDurationMs <= 0) {
           setStatus("idle");
         } else {
@@ -95,7 +92,7 @@ export function useAsyncActionStatus({
       if (operationFailed) throw operationError;
       return successful;
     },
-    [errorDurationMs, minimumPendingMs, successDurationMs]
+    [minimumPendingMs, resultDurationMs, successDurationMs]
   );
 
   return {

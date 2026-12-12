@@ -448,7 +448,7 @@ export function ShowPage({
 
   return (
     <main
-      className={`page gallery-page show-page show-pixi-page${embedded ? " is-embedded" : ""}`}
+      className={`page gallery-page show-page${embedded ? " is-embedded" : ""}`}
       data-public-navigation-visible={headerVisible || toolbarVisible}
       style={
         {

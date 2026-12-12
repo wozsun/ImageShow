@@ -172,7 +172,7 @@ export function StorageBackendMigrationDialog({
                 没有其他已启用的目标后端，请先启用或新增一个存储后端。
               </p>
             )}
-            <p className="notice-line">
+            <p>
               此操作会修改存储对象。执行前请先运行存储检查，确认检查结果，并避免同时上传或批量编辑图片。
             </p>
           </div>

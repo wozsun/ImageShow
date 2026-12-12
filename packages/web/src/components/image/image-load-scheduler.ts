@@ -2,8 +2,7 @@ export const imageLoadPriority = {
   detailOriginal: 0,
   detailPlaceholder: 1,
   viewport: 2,
-  nearby: 3,
-  background: 4
+  nearby: 3
 } as const;
 
 export type ImageLoadPriority = (typeof imageLoadPriority)[keyof typeof imageLoadPriority];
@@ -25,18 +24,12 @@ export type ImageLoadSchedulerSnapshot = {
 
 type ImageLoadTask = {
   id: number;
-  sequence: number;
   group: string;
   priority: ImageLoadPriority;
   controller: AbortController;
   run: (signal: AbortSignal) => Promise<void>;
   resolve: (result: ImageLoadTaskResult) => void;
   state: "pending" | "running" | "settled";
-};
-
-type GroupPauseOptions = {
-  cancelPending?: boolean;
-  cancelRunning?: boolean;
 };
 
 function abortError() {
@@ -65,7 +58,6 @@ export class ImageLoadScheduler {
   readonly #listeners = new Set<() => void>();
   #maxConcurrent: number;
   #nextId = 1;
-  #nextSequence = 1;
   #disposed = false;
 
   constructor(maxConcurrent: number) {
@@ -73,7 +65,7 @@ export class ImageLoadScheduler {
   }
 
   schedule(options: {
-    group?: string;
+    group: string;
     priority: ImageLoadPriority;
     run: (signal: AbortSignal) => Promise<void>;
   }): ImageLoadTaskHandle {
@@ -90,8 +82,7 @@ export class ImageLoadScheduler {
       Promise.withResolvers<ImageLoadTaskResult>();
     const task: ImageLoadTask = {
       id: this.#nextId++,
-      sequence: this.#nextSequence++,
-      group: options.group ?? "default",
+      group: options.group,
       priority: options.priority,
       controller: new AbortController(),
       run: options.run,
@@ -125,18 +116,9 @@ export class ImageLoadScheduler {
     this.#pump();
   }
 
-  pauseGroup(group: string, options: GroupPauseOptions = {}) {
+  pauseGroup(group: string) {
     this.#pausedGroups.add(group);
-    if (options.cancelPending) {
-      for (const task of [...this.#pending.values()]) {
-        if (task.group === group) this.#cancel(task);
-      }
-    }
-    if (options.cancelRunning) {
-      for (const task of [...this.#running.values()]) {
-        if (task.group === group) this.#cancel(task);
-      }
-    }
+    this.cancelGroup(group);
   }
 
   resumeGroup(group: string) {
@@ -196,7 +178,7 @@ export class ImageLoadScheduler {
         !candidate ||
         task.priority < candidate.priority ||
         (task.priority === candidate.priority
-          && task.sequence < candidate.sequence)
+          && task.id < candidate.id)
       ) {
         candidate = task;
       }

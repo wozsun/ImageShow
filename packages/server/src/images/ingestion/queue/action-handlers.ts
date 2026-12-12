@@ -1,4 +1,4 @@
-import { imageDevice } from "@imageshow/shared/browser";
+import { appendImageTags, imageDevice, imageDraftChange, reverseImageDraftChange } from "@imageshow/shared/browser";
 import type {
   ImageDraftDto,
   IngestionCancelItemResultDto,
@@ -15,6 +15,7 @@ import {
   readCommittedIngestionResultsByImageIds
 } from "../../read-models/ingestion-results.ts";
 import { cancelIngestionSessions } from "../cancel/coordinator.ts";
+import { normalizedImageTagSlugsSchema } from "../../metadata-tags.ts";
 import { acceptIngestionCommitIntents } from "../commit/intent.ts";
 import type { IngestionIrreversibleCoordinator } from "../execution/irreversible-coordinator.ts";
 import {
@@ -94,51 +95,62 @@ function failed(session: StoredIngestionSession, error: unknown): ActionItem {
 
 const queueActionMutationAttempts = 8;
 
+function resolveAutomaticClassification(
+  session: IngestionSessionSnapshot,
+  patch: Partial<ImageDraftDto>
+) {
+  const prepared = session.prepared;
+  if (!prepared) return patch;
+  return {
+    ...patch,
+    ...(patch.device === "auto"
+      ? { device: imageDevice(prepared.variants.large.width, prepared.variants.large.height) }
+      : {}),
+    ...(patch.brightness === "auto" ? { brightness: prepared.detected_brightness } : {})
+  };
+}
+
 function metadataForAction(
   session: IngestionSessionSnapshot,
   patch: Readonly<Partial<ImageDraftDto>>
 ) {
-  const prepared = session.prepared;
-  const directFields = [
-    "title",
-    "description",
-    "source",
-    "original"
-  ] as const;
-  const metadata = { ...session.metadata };
-  for (const field of directFields) {
-    if (patch[field] !== undefined) metadata[field] = patch[field];
-  }
-  if (patch.device !== undefined) {
-    metadata.device =
-      patch.device === "auto" && prepared
-        ? imageDevice(prepared.variants.large.width, prepared.variants.large.height)
-        : patch.device;
-  }
-  if (patch.brightness !== undefined) {
-    metadata.brightness =
-      patch.brightness === "auto" && prepared
-        ? prepared.detected_brightness
-        : patch.brightness;
-  }
-  if (patch.theme !== undefined) metadata.theme = patch.theme;
-  if (patch.author !== undefined) metadata.author = patch.author;
-  if (patch.tags !== undefined) {
-    metadata.tags = patch.tags.length
-      ? [...new Set([...metadata.tags, ...patch.tags])]
-      : [];
+  const metadata = { ...session.metadata, ...resolveAutomaticClassification(session, patch) };
+  if (patch.tags?.length) {
+    const tags = appendImageTags(session.metadata.tags, patch.tags);
+    // Each input can be valid separately while its union cannot be submitted
+    // or used in a subsequent history action. Leave that card untouched.
+    if (!tags || !normalizedImageTagSlugsSchema.safeParse(tags).success) {
+      throw new ApiError(400, "invalid_image_tags", "合并后的标签超出单张图片允许的范围");
+    }
+    metadata.tags = tags;
   }
   return metadata;
+}
+
+function restoreMetadata(session: IngestionSessionSnapshot, change: NonNullable<ActionItem["change"]>) {
+  // Cards display detected values for auto. Only compare that projection on
+  // touched fields and preserve the stored spelling of all untouched fields.
+  const current = session.metadata;
+  const detected = resolveAutomaticClassification(session, current);
+  const expected = resolveAutomaticClassification(session, change.after);
+  const after = { ...change.after };
+  if (expected.device === detected.device) after.device = current.device;
+  if (expected.brightness === detected.brightness) after.brightness = current.brightness;
+  return reverseImageDraftChange(current, { before: change.before, after });
 }
 
 async function applyMetadataAction(
   input: Readonly<{
     repository: IngestionSessionRepository;
     sessions: readonly StoredIngestionSession[];
-    metadata: Readonly<Partial<ImageDraftDto>>;
+    request: IngestionQueueActionInputDto;
     assertScope: () => unknown;
   }>
 ) {
+  const changes = input.request.action === "restore_metadata"
+    ? new Map(input.request.items?.map((item) => [pairKey(item), item.change]))
+    : null;
+  const flush = new Set<() => void>();
   return mapWithWorkerPool(input.sessions, 10, async (initialSession): Promise<ActionItem> => {
     try {
       let session = initialSession;
@@ -158,17 +170,31 @@ async function applyMetadataAction(
             "当前任务的提交意图已经冻结"
           );
         }
-        const metadata = metadataForAction(session, input.metadata);
+        const change = changes?.get(pairKey(session));
+        if (changes && !change) return skipped(session, "missing_change", "缺少当前任务的属性变化");
+        const metadata = change
+          ? restoreMetadata(session, change)
+          : metadataForAction(session, input.request.metadata ?? {});
+        const applied = imageDraftChange(session.metadata, metadata);
+        if (change && !applied) {
+          return skipped(session, "draft_changed", "草稿已变化，已保留当前值");
+        }
         const next = semanticIngestionSession(session, { metadata });
         try {
           const result = await input.repository.mutateSemantic(
             session,
             session.version,
-            next
+            next,
+            Date.now(),
+            applied && (input.request.record_history || input.request.history_id)
+              ? { metadataBatch: { patch: applied.after, flush } }
+              : {}
           );
-          return result.changed
-            ? changed(result.session)
-            : unchanged(result.session);
+          if (!result.changed) return unchanged(result.session);
+          return {
+            ...changed(result.session, undefined, change ? result.session.last_semantic_revision : undefined),
+            ...(applied ? { change: applied } : {})
+          };
         } catch (error) {
           if (!isIngestionVersionConflict(error)
             || attempt === queueActionMutationAttempts - 1) {
@@ -195,6 +221,8 @@ async function applyMetadataAction(
     } catch (error) {
       return failed(initialSession, error);
     }
+  }).finally(() => {
+    for (const send of flush) send();
   });
 }
 
@@ -639,11 +667,11 @@ export function executeIngestionQueueActionBatch(
     assertScope: () => unknown;
   }>
 ) {
-  if (input.request.action === "apply_metadata") {
+  if (input.request.action === "apply_metadata" || input.request.action === "restore_metadata") {
     return applyMetadataAction({
       repository: input.repository,
       sessions: input.sessions,
-      metadata: input.request.metadata ?? {},
+      request: input.request,
       assertScope: input.assertScope
     });
   }

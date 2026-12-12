@@ -118,10 +118,6 @@ export class GalleryImageVisibilityController {
     }
   }
 
-  targetCount() {
-    return this.#records.size;
-  }
-
   dispose() {
     if (this.#disposed) return;
     this.#disposed = true;

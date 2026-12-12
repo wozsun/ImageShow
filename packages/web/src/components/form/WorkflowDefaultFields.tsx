@@ -64,14 +64,14 @@ export function WorkflowDefaultFields({
   return (
     <>
       <SelectMenu
-        className={`workflow-default-select workflow-default-device${changedClass("device")}`}
+        className={`workflow-default-select${changedClass("device")}`}
         value={values.device}
         onChange={onChange.device}
         options={deviceOptions}
         ariaLabel={ariaLabels.device}
       />
       <SelectMenu
-        className={`workflow-default-select workflow-default-brightness${changedClass("brightness")}`}
+        className={`workflow-default-select${changedClass("brightness")}`}
         value={values.brightness}
         onChange={onChange.brightness}
         options={brightnessOptions}

@@ -33,7 +33,7 @@ export async function createMaintenanceFixture(runtime: IntegrationRuntime) {
     .webp()
     .toBuffer();
   const createImage = async (
-    options: { source?: boolean; thumbnail?: Buffer; confirmedSize?: number } = {}
+    options: { source?: boolean; thumbnail?: Buffer } = {}
   ) => {
     const id = randomUUIDv7();
     const key = storageObjectKey(id);

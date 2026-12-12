@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  imageTagLimit,
   slugMaxLength,
   slugPattern,
   unsetSelector
@@ -22,4 +23,4 @@ type NormalizedImageTagSlugs = string[];
 export const normalizedImageTagSlugsSchema: z.ZodType<NormalizedImageTagSlugs> = z
   .array(imageTagSlugSchema)
   .transform((tags) => [...new Set(tags)])
-  .pipe(z.array(imageTagSlugSchema).max(50));
+  .pipe(z.array(imageTagSlugSchema).max(imageTagLimit));

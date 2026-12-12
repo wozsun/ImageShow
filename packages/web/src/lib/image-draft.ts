@@ -1,4 +1,4 @@
-import type { Brightness, Device, ImageDraftDto } from "@imageshow/shared/browser";
+import { appendImageTags, type Brightness, type Device, type ImageDraftDto } from "@imageshow/shared/browser";
 
 export type ClearableImageAttribute = "tags" | "author" | "theme" | "all";
 
@@ -32,13 +32,15 @@ export function mergeCommonImageAttributes(
   draft: ImageDraftDto,
   common: CommonImageAttributes
 ): ImageDraftDto {
+  const tags = common.tags.length ? appendImageTags(draft.tags, common.tags) : draft.tags;
+  if (!tags) return draft;
   return {
     ...draft,
     ...(common.device ? { device: common.device as ImageDraftDto["device"] } : {}),
     ...(common.brightness ? { brightness: common.brightness as ImageDraftDto["brightness"] } : {}),
     ...(common.theme.trim() ? { theme: common.theme } : {}),
     ...(common.author.trim() ? { author: common.author } : {}),
-    ...(common.tags.length ? { tags: [...new Set([...draft.tags, ...common.tags])] } : {})
+    tags
   };
 }
 

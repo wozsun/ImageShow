@@ -39,12 +39,8 @@ test("[Web/内容接入] 上传与导入窗口真实挂载保持双行摘要、�
   const matchMedia = (query: string) => ({
     matches: query.includes("prefers-reduced-motion"),
     media: query,
-    onchange: null,
-    addListener() {},
-    removeListener() {},
     addEventListener() {},
-    removeEventListener() {},
-    dispatchEvent: () => true
+    removeEventListener() {}
   });
   Object.assign(window, {
     requestAnimationFrame,
@@ -1313,12 +1309,8 @@ test("[Web/内容接入] 内容接入入口只在模态边界接管前锁定页�
     matchMedia: (query: string) => ({
       matches: reduceMotion && query.includes("prefers-reduced-motion"),
       media: query,
-      onchange: null,
-      addListener() {},
-      removeListener() {},
       addEventListener() {},
-      removeEventListener() {},
-      dispatchEvent: () => true
+      removeEventListener() {}
     }),
     scrollTo() {},
     scrollY: 0,
@@ -1920,12 +1912,8 @@ test("[Web/内容接入] 导入组合按钮共同预载且来源选择在菜单�
     matchMedia: (query: string) => ({
       matches: query.includes("min-width"),
       media: query,
-      onchange: null,
-      addListener() {},
-      removeListener() {},
       addEventListener() {},
-      removeEventListener() {},
-      dispatchEvent: () => true
+      removeEventListener() {}
     }),
     requestAnimationFrame: (callback: FrameRequestCallback) =>
       setTimeout(() => callback(Date.now()), 0) as unknown as number,

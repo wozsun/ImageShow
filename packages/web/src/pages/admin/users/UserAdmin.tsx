@@ -89,9 +89,9 @@ export function UserAdmin() {
   const createAction = useAsyncActionStatus({ resultDurationMs: null });
   const generatePasswordStatus = useAsyncActionStatus();
   const workspaceToolbarRef = useWorkspaceToolbarCollapse();
-  const usernameInvalid = username.length > 0 && !slugPattern.test(username);
-  const usernameError = usernameInvalid ? slugFormatHint : createError;
-  const usernameValid = username.trim().length > 0 && slugPattern.test(username.trim());
+  const name = username.trim();
+  const usernameValid = slugPattern.test(name);
+  const usernameError = username.length > 0 && !usernameValid ? slugFormatHint : createError;
   const passwordInvalid = password.length > 0 && !isValidAdminPassword(password);
   const createFormBusy =
     Boolean(mutation)
@@ -100,7 +100,6 @@ export function UserAdmin() {
 
   const createDisabled = createFormBusy || !usernameValid || !isValidAdminPassword(password);
   const create = async (role: ManagedAdminRole) => {
-    const name = username.trim();
     if (createDisabled) return;
     if (users.some((user) => user.username === name)) {
       setCreateError("用户名已存在");
@@ -131,10 +130,9 @@ export function UserAdmin() {
   };
 
   const generatePassword = async () => {
-    if (mutation || createAction.pending || generatePasswordStatus.pending) return;
+    if (createFormBusy) return;
     const pwd = generateAdminPassword();
     setPassword(pwd);
-    const name = username.trim();
     await generatePasswordStatus.run(async () => {
       try {
         await copyTextToClipboard(`用户名：${name}\n密码：${pwd}`);

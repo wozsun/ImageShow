@@ -98,10 +98,7 @@ export function GalleryImageRuntime({
 
   useLayoutEffect(() => {
     if (detailOpen) {
-      runtime.scheduler.pauseGroup("gallery", {
-        cancelPending: true,
-        cancelRunning: true
-      });
+      runtime.scheduler.pauseGroup("gallery");
     } else {
       runtime.scheduler.resumeGroup("gallery");
     }

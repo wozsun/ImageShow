@@ -2,6 +2,7 @@ import type { ImageVariantRecord } from "../variants/record.ts";
 import { imageTimeMs, unsetSelector } from "@imageshow/shared/browser";
 import {
   imageGroupMembershipLimit,
+  imageTagLimit,
   brightnesses,
   devices,
   slugMaxLength,
@@ -132,7 +133,7 @@ function validateReadyImageCacheItem(item: ReadyImageCacheItem) {
     throw new Error("Ready-image cache row contains invalid groups");
   }
   if (
-    item.tags.length > 50 ||
+    item.tags.length > imageTagLimit ||
     item.tags.some((tag) => tag.length > slugMaxLength || !slugPattern.test(tag))
   ) {
     throw new Error("Ready-image cache row contains invalid tags");

@@ -69,6 +69,8 @@ function actionPayloadHash(input: IngestionQueueActionInputDto) {
   return semanticIngestionSessionHash({
     action: input.action,
     metadata: input.metadata ?? null,
+    record_history: input.record_history ?? false,
+    history_id: input.history_id ?? null,
     items: input.items ?? null,
     max_semantic_revision: input.max_semantic_revision ?? null
   });

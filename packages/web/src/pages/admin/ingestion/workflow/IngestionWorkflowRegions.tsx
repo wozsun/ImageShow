@@ -1,5 +1,7 @@
 import { useState, type RefObject } from "react";
 import { WorkflowDefaultFields } from "../../../../components/form/WorkflowDefaultFields.js";
+import { DraftHistoryButtons } from "../../../../components/form/DraftHistoryButtons.js";
+import type { DraftHistoryControls } from "../../../../lib/image-draft-history.js";
 import type { PrepareImageAttributeClear } from "../../../../lib/image-draft.js";
 import { SelectMenu } from "../../../../components/form/SelectMenu.js";
 import { AdminIcon } from "../../../../components/icon/AdminIcon.js";
@@ -35,6 +37,7 @@ const sourceOptions: Array<[ImportSourceMode, string]> = [
 ];
 
 export function IngestionWorkflowHeader({
+  history,
   mode,
   modeTitle,
   emptySubtitle,
@@ -45,6 +48,7 @@ export function IngestionWorkflowHeader({
   closeButtonRef,
   onRequestClose
 }: {
+  history: DraftHistoryControls;
   mode: "upload" | "import";
   modeTitle: string;
   emptySubtitle: string;
@@ -114,6 +118,7 @@ export function IngestionWorkflowHeader({
           ))}
         </div>
         <div className="ingestion-primary-actions">
+          <DraftHistoryButtons history={history} />
           <IngestionCleanupMenu actions={cleanup.actions} onSelect={cleanup.onSelect} />
           {mode === "import" ? (
             <div
@@ -127,7 +132,7 @@ export function IngestionWorkflowHeader({
                   key={sourceMode}
                   ref={source.mode === sourceMode ? source.pickerRef : undefined}
                   type="button"
-                  className="ingestion-source-option pressable"
+                  className="pressable"
                   disabled={source.pending}
                   {...preloadIntentProps(source.onPreload)}
                   onClick={() => source.onOpen(sourceMode)}
@@ -261,6 +266,7 @@ export function IngestionWorkflowDefaults({
 type DuplicateDetailsController = ReturnType<typeof useIngestionDuplicateDetails>;
 
 export function IngestionWorkflowQueueBody({
+  historyNotice,
   listRef,
   mode,
   busy,
@@ -277,6 +283,7 @@ export function IngestionWorkflowQueueBody({
   listRef: RefObject<HTMLDivElement | null>;
   mode: "upload" | "import";
   busy: boolean;
+  historyNotice: string;
   queue: IngestionQueueController;
   duplicateDetails: DuplicateDetailsController;
   importParseErrors: ImportManifestParseError[];
@@ -323,7 +330,7 @@ export function IngestionWorkflowQueueBody({
     && !serverFailed;
 
   return (
-    <div className="modal-scroll-list image-workflow-list ingestion-list" ref={listRef}>
+    <div className="modal-scroll-list image-workflow-list" ref={listRef}>
       {importParseErrors.length > 0 && (
         <div className="ingestion-queue-notice">
           <span>{importParseErrors.length} 行未创建任务</span>
@@ -343,6 +350,11 @@ export function IngestionWorkflowQueueBody({
           <button type="button" onClick={onClearImportParseErrors}>
             清除
           </button>
+        </div>
+      )}
+      {historyNotice && (
+        <div className="ingestion-queue-notice" role="status">
+          <span>{historyNotice}</span>
         </div>
       )}
       {queue.serverNotice && (

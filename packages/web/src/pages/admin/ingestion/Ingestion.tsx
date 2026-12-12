@@ -471,6 +471,8 @@ export function Ingestion({
           storageName={storageName}
           onAddFiles={(files) => void addFiles(files)}
           onPatchJob={patchJob}
+          onFocusJob={queue.focusDraftJob}
+          onDraftInput={queue.refreshDraftTimer}
           onCancelJob={requestCancelJob}
           onRetryJob={requestRetryJob}
           onRemoveJob={requestRemoveJob}

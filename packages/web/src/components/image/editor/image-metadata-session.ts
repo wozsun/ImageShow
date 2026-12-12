@@ -2,6 +2,7 @@ import {
   type ImageUpdateItemInputDto,
   type ImageUpdateItemResultDto,
   type ImageUpdateResponseDto,
+  imageDraftFields,
   normalizeIngestionDraftUrl,
   type EditableImageSnapshotDto,
   type ImageDraftDto
@@ -39,18 +40,6 @@ export type ImageMetadataSaveOutcome = {
 };
 
 export type ImageMetadataChanges = Record<keyof ImageDraftDto, boolean>;
-
-const imageDraftFields = [
-  "title",
-  "description",
-  "source",
-  "original",
-  "device",
-  "brightness",
-  "theme",
-  "author",
-  "tags"
-] as const satisfies readonly (keyof ImageDraftDto)[];
 
 function draftFromImage(item: EditableImageSnapshotDto): ImageDraftDto {
   return {

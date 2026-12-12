@@ -201,7 +201,7 @@ export function TrendChart({
               const linePath = line<[number, number]>().curve(curveMonotoneX)(points);
               return (
                 <g key={item.key}>
-                  <path className="analytics-area" d={areaPath ?? ""} fill={`url(#${gradientId}-${item.key})`} />
+                  <path d={areaPath ?? ""} fill={`url(#${gradientId}-${item.key})`} />
                   <path className={`analytics-line is-${item.tone}`} d={linePath ?? ""} />
                 </g>
               );

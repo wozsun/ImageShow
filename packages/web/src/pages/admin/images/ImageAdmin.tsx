@@ -558,7 +558,6 @@ function ImageAdminContent({ settings }: { settings: AdminSettings }) {
         page={pageNumber}
         totalPages={totalPages}
         disabled={interfaceBusy || isFetching}
-        nextDisabled={pageNumber >= totalPages}
         onPageChange={loadPage}
       />
       {detailCapability.item && detailCapability.Modal && (

@@ -980,7 +980,7 @@ await runIntegrationScenario(async (runtime) => {
         error.code === "ingestion_queue_structure_invalid"
     );
     await assert.rejects(
-      productionIngestionRepository.discoverRunnable(),
+      productionIngestionRepository.discoverRunnablePage(0, 0),
       (error: unknown) =>
         error instanceof Error &&
         "code" in error &&
@@ -1301,7 +1301,7 @@ await runIntegrationScenario(async (runtime) => {
         error.code === "ingestion_queue_structure_invalid"
     );
     await assert.rejects(
-      productionIngestionRepository.discoverRunnable(),
+      productionIngestionRepository.discoverRunnablePage(0, 0),
       (error: unknown) =>
         error instanceof Error &&
         "code" in error &&
@@ -1334,7 +1334,9 @@ await runIntegrationScenario(async (runtime) => {
     "超上限 snapshot 必须在 Redis 调用前拒绝"
   );
   await assert.rejects(
-    productionIngestionRepository.discoverRunnable(
+    productionIngestionRepository.discoverRunnablePage(
+      0,
+      0,
       sharedAppConfig.appConfig.ingestionRuntime.ingestionSessionScanBatchSize + 1
     ),
     RangeError
@@ -1526,7 +1528,7 @@ await runIntegrationScenario(async (runtime) => {
   });
   const stateBeforeMissingCanonicalDiscovery = await readMissingCanonicalDiscoveryState();
   for (const discover of [
-    () => productionIngestionRepository.discoverRunnable(),
+    () => productionIngestionRepository.discoverRunnablePage(0, 0),
     () => productionIngestionRepository.discoverExpired(Number.MAX_SAFE_INTEGER),
     () => productionIngestionRepository.discoverExpiryPage(0)
   ]) {
@@ -1598,7 +1600,7 @@ await runIntegrationScenario(async (runtime) => {
   );
   const balancedMissingCanonicalState = await readMissingCanonicalDiscoveryState();
   for (const discover of [
-    () => productionIngestionRepository.discoverRunnable(),
+    () => productionIngestionRepository.discoverRunnablePage(0, 0),
     () => productionIngestionRepository.discoverExpired(Number.MAX_SAFE_INTEGER),
     () => productionIngestionRepository.discoverExpiryPage(0)
   ]) {
@@ -1712,7 +1714,7 @@ await runIntegrationScenario(async (runtime) => {
     "WITHSCORES"
   );
   await assert.rejects(
-    productionIngestionRepository.discoverRunnable(),
+    productionIngestionRepository.discoverRunnablePage(0, 0),
     (error: unknown) =>
       error instanceof Error &&
       "code" in error &&
@@ -1729,7 +1731,7 @@ await runIntegrationScenario(async (runtime) => {
     "discovery 必须在整批校验完成后才清理缺失 canonical 的成员"
   );
   await redisClient.redis.hdel(ingestionTestKeys.canonical, "unexpected");
-  await ingestionRepository.discoverRunnable();
+  await ingestionRepository.discoverRunnablePage(0, 0);
   assert.equal(
     await redisClient.redis.zscore(ingestionTestKeys.runnable, missingDiscoveryKey),
     null

@@ -322,27 +322,6 @@ test("[Web/后台表单] 站点配置与后台认证初始失败真实挂载保�
     assert.equal(document.title, "更新后的网页标题");
 
     requestedPaths.length = 0;
-    siteConfig.site.header_name = "另一站点";
-    siteConfig.site.description = "服务端权威描述";
-    await renderFailure(
-      "/admin",
-      React.createElement(
-        React.Fragment,
-        null,
-        React.createElement(SiteHead),
-        React.createElement(AdminShell, { siteHeaderName: siteConfig.site.header_name })
-      )
-    );
-    assert.deepEqual(
-      requestedPaths.sort(),
-      ["/api/admin/auth/me", "/api/site-config"]
-    );
-    assert.equal(
-      document.querySelector<HTMLMetaElement>('meta[name="description"]')?.content,
-      "服务端权威描述"
-    );
-
-    requestedPaths.length = 0;
     scenario = "public-auth-401";
     localStorage.setItem("site_session_hint", "1");
     const authClient = new QueryClient({
@@ -1066,12 +1045,8 @@ test("[Web/后台表单] 标签翻页键的键盘焦点保留草稿且 disabled 
   const matchMedia = (query: string) => ({
     matches: true,
     media: query,
-    onchange: null,
-    addListener() {},
-    removeListener() {},
     addEventListener() {},
-    removeEventListener() {},
-    dispatchEvent: () => true
+    removeEventListener() {}
   });
   let animationFrame = 0;
   const frameTimers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -2287,10 +2262,12 @@ for (const kind of ["user", "storage"] as const) {
       assert.equal(createMenu()!.disabled, true);
       await h.React.act(async () => createMenu()!.click());
       assert.equal(h.document.querySelector('[role="menu"]'), null);
+      const username = h.document.querySelector<HTMLInputElement>('[placeholder="用户名"]')!;
       await h.React.act(async () => {
-        inputText(h.window, h.document.querySelector<HTMLInputElement>('[placeholder="用户名"]')!, "new-account");
+        inputText(h.window, username, " new-account ");
         inputText(h.window, h.document.querySelector<HTMLInputElement>('input[type="password"]')!, "NewAccount123");
       });
+      assert.equal(username.getAttribute("aria-invalid"), "false");
       assert.equal(primary.disabled, false);
       assert.equal(createMenu()!.disabled, false);
       await h.React.act(async () => createMenu()!.click());

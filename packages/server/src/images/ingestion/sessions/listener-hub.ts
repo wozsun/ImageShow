@@ -1,4 +1,4 @@
-import type { CompletedIngestionImageDto } from "@imageshow/shared/browser";
+import type { CompletedIngestionImageDto, ImageDraftDto } from "@imageshow/shared/browser";
 import { logger } from "../../../core/logger.ts";
 import type {
   IngestionQueueMetadata,
@@ -11,6 +11,7 @@ export type IngestionQueueMutation = Readonly<{
   queue: IngestionQueueType;
   kind: "semantic" | "progress" | "removed";
   metadata: IngestionQueueMetadata;
+  metadataBatch?: { patch: Partial<ImageDraftDto>; flush: Set<() => void> };
   session?: StoredIngestionSession;
   completedItem?: CompletedIngestionImageDto;
 }>;

@@ -5,7 +5,8 @@ import type {
   AdminImageListItemDto,
   ImageCardBaseDto,
   FacetOptionDto,
-  ImageDraftDto
+  ImageDraftDto,
+  ImageDraftChangeDto
 } from "./images.ts";
 
 export const ingestionStatusBatchMaxItems = 100;
@@ -355,7 +356,20 @@ export type IngestionQueueTerminalEventItemDto = IngestionSessionPairDto & {
   accepted_order: number;
 };
 
+export type IngestionQueueMetadataEventDto = {
+  type: "metadata";
+  queue: IngestionQueueTypeDto;
+  revision: number;
+  last_accepted_order: number;
+  summary: IngestionQueueSummaryDto;
+  action_watermark: string;
+  patches: Partial<ImageDraftDto>[];
+  // Contiguous semantic revisions ending at revision, in publication order.
+  items: [sessionId: string, imageId: string, version: number, patchIndex: number][];
+};
+
 export type IngestionQueueEventDto =
+  | IngestionQueueMetadataEventDto
   | {
       type: "ready";
       queue: IngestionQueueTypeDto;
@@ -397,7 +411,7 @@ export type IngestionStatusResultDto = {
 
 export type IngestionSessionUpdateItemDto = IngestionSessionPairDto & {
   expected_version: number;
-  metadata?: ImageDraftDto;
+  metadata?: Partial<ImageDraftDto>;
   duplicate_decision?: IngestionDuplicateDecision;
   retry_prepare?: true;
 };
@@ -490,6 +504,7 @@ export type IngestionCancelResultDto = {
 
 export const ingestionQueueActionTypes = [
   "apply_metadata",
+  "restore_metadata",
   "commit_ready",
   "retry_failed",
   "clear_duplicate_pending",
@@ -506,13 +521,19 @@ export type IngestionQueueActionInputDto = {
   action_watermark: string;
   continuation?: string;
   metadata?: Partial<ImageDraftDto>;
-  // Exact captured handoffs supplement the queue watermark without including
-  // other tasks accepted after the confirmation opened.
-  items?: IngestionSessionPairDto[];
+  record_history?: true;
+  history_id?: string;
+  // Handoffs and browser-owned edits target exact pairs.
+  items?: Array<IngestionSessionPairDto & { change?: ImageDraftChangeDto }>;
   max_semantic_revision?: number;
 };
 
 export type IngestionQueueActionResultDto = {
+  history_id?: string;
+  retry_history_id?: string;
+  history_expired?: boolean;
+  skipped?: number;
+  queue_revision?: number;
   processed: number;
   changed: number;
   failed: number;
@@ -520,6 +541,7 @@ export type IngestionQueueActionResultDto = {
   items: Array<
     IngestionSessionPairDto & {
       status: "changed" | "unchanged" | "skipped" | "failed";
+      change?: ImageDraftChangeDto;
       queue_revision?: number;
       code?: string;
       message?: string;

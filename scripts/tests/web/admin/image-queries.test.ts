@@ -834,12 +834,8 @@ test("[Web/后台] 图片后台真实挂载保持排序偏好、弹窗页码、�
     matchMedia: (query: string) => ({
       matches: query === "(prefers-reduced-motion: reduce)",
       media: query,
-      onchange: null,
-      addListener() {},
-      removeListener() {},
       addEventListener() {},
-      removeEventListener() {},
-      dispatchEvent: () => true
+      removeEventListener() {}
     }),
     requestAnimationFrame,
     cancelAnimationFrame,
@@ -1592,7 +1588,7 @@ test("[Web/后台] 图片后台真实挂载保持排序偏好、弹窗页码、�
       }));
       const initialReadyItems = readyItems.slice(0, 2);
       // 按 ID 指定的图片不在当前列表页上，只由快照接口返回。
-      const offPageImageId = "00000000-0000-7000-8000-000000000014";
+      const offPageImageId = "00000000-0000-7000-8000-0000000000af";
       const snapshotBodies: Array<{ ids: string[] }> = [];
       let readyListReads = 0;
       let vocabularyReads = 0;

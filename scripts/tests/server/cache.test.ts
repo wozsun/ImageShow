@@ -2109,7 +2109,6 @@ test("[Server/缓存与 Redis] Redis 命令能力探针取消后不再调度阶�
     arrayController.signal
   );
   await pipelineStarted.promise;
-  assert.ok(arrayCommands.length > 0);
   assert.equal(arrayCommands.at(-1), "UNLINK", "能力探针在同一管道末尾清理临时键");
   const arrayAbortReason = new Error("controlled array probe abort");
   arrayController.abort(arrayAbortReason);

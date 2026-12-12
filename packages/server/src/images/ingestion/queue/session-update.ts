@@ -97,7 +97,7 @@ export async function updateIngestionSessions(
             "图片尚未准备完成，不能确认重复项"
           );
         }
-        const metadata = input.metadata ?? current.metadata;
+        const metadata = input.metadata ? { ...current.metadata, ...input.metadata } : current.metadata;
         const refreshedDuplicateCount = current.prepared
           ? input.duplicate_decision
             ? (duplicateCounts.get(current.prepared.variants.large.md5) ?? 0)

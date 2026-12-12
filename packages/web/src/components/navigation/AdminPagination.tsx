@@ -18,8 +18,7 @@ export function AdminPagination({
   onPageChange,
   ariaLabel,
   className,
-  disabled = false,
-  nextDisabled = false
+  disabled = false
 }: {
   page: number;
   totalPages: number;
@@ -27,7 +26,6 @@ export function AdminPagination({
   ariaLabel: string;
   className?: string;
   disabled?: boolean;
-  nextDisabled?: boolean;
 }) {
   const [pageInput, setPageInput] = useState(String(page));
   const [pageInputInvalid, setPageInputInvalid] = useState(false);
@@ -123,7 +121,7 @@ export function AdminPagination({
       </span>
       <button
         type="button"
-        disabled={disabled || nextDisabled || page >= totalPages}
+        disabled={disabled || page >= totalPages}
         onPointerDown={preservePageInputFocus}
         onClick={() => onPageChange(page + 1)}
       >

@@ -619,17 +619,6 @@ button.active,
   transition: none;
 }
 
-.progressive-image.is-direct .progressive-image-thumb {
-  opacity: 1;
-  filter: none;
-  transform: none;
-}
-
-.progressive-image.is-full .progressive-image-thumb {
-  opacity: 1;
-  filter: none;
-}
-
 .progressive-image-full-frame {
   position: absolute;
   inset: 0;

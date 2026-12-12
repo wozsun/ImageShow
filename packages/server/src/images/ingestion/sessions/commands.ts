@@ -1,4 +1,5 @@
 import type { Redis, RedisOptions } from "ioredis";
+import { saveDraftHistoryScript } from "./scripts/draft-history.ts";
 import {
   createIngestionCanonicalScript,
   mutateIngestionCanonicalScript
@@ -19,6 +20,16 @@ import {
 } from "./scripts/queue.ts";
 
 const ingestionSessionRedisScripts = Object.freeze({
+  imageshowSaveDraftHistory: {
+    lua: saveDraftHistoryScript,
+    numberOfKeys: 1,
+    readOnly: false
+  },
+  imageshowTakeDraftHistory: {
+    lua: "return redis.call('HGETDEL', KEYS[1], 'FIELDS', 1, ARGV[1])[1]",
+    numberOfKeys: 1,
+    readOnly: false
+  },
   imageshowCreateIngestionCanonical: {
     lua: createIngestionCanonicalScript,
     numberOfKeys: 7,

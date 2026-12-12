@@ -204,7 +204,7 @@ await runIntegrationScenario(async (runtime) => {
     });
   const external = { Referer: "https://blog.example.test/post" };
   const trusted = { Referer: "https://images.example.test/gallery" };
-  await expectStatus(await random("mode=&mode=json&limit=2", external), 200);
+  await expectStatus(await random("mode=&mode=json&limit=0000002&limit=2", external), 200);
   // Switch the default while this request is selecting its image.
   let defaultChanged = false;
   const restoreConnections = interceptPoolConnections(pool, (client) =>

@@ -3,7 +3,7 @@ import type {
   ImageDraftDto,
   IngestionQueueActionResultDto,
   IngestionQueueActionTypeDto,
-  IngestionSessionPairDto
+  IngestionQueueActionInputDto
 } from "@imageshow/shared/browser";
 import { webUuidV7 } from "./model/ingestion-identity.js";
 import { isApiClientError } from "../../../../lib/api/client.js";
@@ -16,7 +16,8 @@ export type FrozenIngestionQueueAction = Readonly<{
   actionRequestId: string;
   action: IngestionQueueActionTypeDto;
   metadata?: Partial<ImageDraftDto>;
-  items?: IngestionSessionPairDto[];
+  items?: IngestionQueueActionInputDto["items"];
+  historyId?: string;
   maxSemanticRevision?: number;
   actionScope: string;
   actionWatermark: string;
@@ -26,6 +27,7 @@ export type FrozenIngestionQueueAction = Readonly<{
 export type IngestionQueueActionRunOptions = Readonly<{
   blockUi?: boolean;
   onBatchResult?: (result: IngestionQueueActionResultDto) => void;
+  onUnconfirmed?: (action: FrozenIngestionQueueAction) => void;
   onSettled?: () => boolean | Promise<boolean>;
 }>;
 
@@ -70,6 +72,8 @@ async function executeWithResponseRetry(
           action_watermark: frozen.actionWatermark,
           ...(continuation ? { continuation } : {}),
           ...(frozen.metadata ? { metadata: frozen.metadata } : {}),
+          ...(frozen.action === "apply_metadata" ? { record_history: true } : {}),
+          ...(frozen.historyId ? { history_id: frozen.historyId } : {}),
           ...(frozen.items ? { items: frozen.items } : {}),
           ...(frozen.maxSemanticRevision === undefined
             ? {}
@@ -182,6 +186,14 @@ export function useIngestionQueueActions(
     [queue]
   );
 
+  const canResume = useCallback((frozen: FrozenIngestionQueueAction) => {
+    const page = unconfirmedPageRef.current;
+    const current = serverRef.current;
+    return page?.actionRequestId === frozen.actionRequestId &&
+      page.actionScope === current.actionScope &&
+      page.connectionGeneration === current.connectionGeneration;
+  }, []);
+
   const run = useCallback(
     async (
       frozen: FrozenIngestionQueueAction,
@@ -200,13 +212,7 @@ export function useIngestionQueueActions(
       const execute = async () => {
         setNotice("");
         const controller = new AbortController();
-        const retained = unconfirmedPageRef.current;
-        const resumed =
-          retained?.actionRequestId === frozen.actionRequestId &&
-          retained.actionScope === frozen.actionScope &&
-          retained.connectionGeneration === frozen.connectionGeneration
-            ? retained
-            : null;
+        const resumed = canResume(frozen) ? unconfirmedPageRef.current : null;
         if (!resumed) unconfirmedPageRef.current = null;
         let requiresAuthorityRecovery = false;
         let authSessionRecovered = false;
@@ -250,6 +256,7 @@ export function useIngestionQueueActions(
                         seenContinuations
                       }
                     : null;
+                if (unconfirmedPageRef.current) options?.onUnconfirmed?.(frozen);
                 throw error;
               }
               completed.push(
@@ -277,7 +284,17 @@ export function useIngestionQueueActions(
                       ? `${failures.length} 项队列操作失败`
                       : ""
                 );
-                return { processed, changed, failed, items };
+                // Only a restore is a single exact batch. Paged actions publish
+                // each receipt via onBatchResult, not as a whole-queue receipt.
+                const result: IngestionQueueActionResultDto = { processed, changed, failed, items };
+                if (frozen.action === "restore_metadata") {
+                  if (response.history_id) result.history_id = response.history_id;
+                  if (response.retry_history_id) result.retry_history_id = response.retry_history_id;
+                  if (response.history_expired) result.history_expired = true;
+                  if (response.skipped) result.skipped = response.skipped;
+                  if (response.queue_revision) result.queue_revision = response.queue_revision;
+                }
+                return result;
               }
               if (seenContinuations.has(response.continuation)) {
                 throw new Error("内容接入队列操作返回了重复游标");
@@ -357,12 +374,13 @@ export function useIngestionQueueActions(
         }
       });
     },
-    [observeCompletedIngestions, recoverAuthSession, updateConnectionHold]
+    [canResume, observeCompletedIngestions, recoverAuthSession, updateConnectionHold]
   );
 
   return {
     busy,
     notice,
+    canResume,
     freeze,
     run,
     retainConnection

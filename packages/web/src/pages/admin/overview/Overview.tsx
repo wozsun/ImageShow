@@ -218,7 +218,7 @@ export function Overview({ canManageStorage }: { canManageStorage: boolean }) {
 
       <WorkspaceScrollBody>
         <div className="overview-grid">
-          <div className="overview-main">
+          <div>
             <OverviewMetricCards items={imageCards} />
 
             <div className="overview-section">

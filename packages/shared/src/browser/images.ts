@@ -13,6 +13,13 @@ export function imageDevice(width: number, height: number): Device {
 
 /** Selector for images without a theme, author or tag, and the theme / author facet slug; never stored. */
 export const unsetSelector = "null";
+export const imageTagLimit = 50;
+
+/** A batch either appends the complete set or leaves the card unchanged. */
+export function appendImageTags(existing: readonly string[], additional: readonly string[]) {
+  const merged = [...new Set([...existing, ...additional])];
+  return merged.length <= imageTagLimit ? merged : null;
+}
 
 /** A storable theme, author or tag slug: the slug format minus the reserved unset selector. */
 export function isNamedSlug(value: string) {
@@ -200,6 +207,47 @@ export type ImageDraftDto = {
   original: string;
   tags: string[];
 };
+
+export const imageDraftFields = [
+  "title", "description", "source", "original", "device", "brightness", "theme", "author", "tags"
+] as const satisfies readonly (keyof ImageDraftDto)[];
+
+export type ImageDraftChangeDto = {
+  before: Partial<ImageDraftDto>;
+  after: Partial<ImageDraftDto>;
+};
+
+function sameDraftValue(left: ImageDraftDto[keyof ImageDraftDto], right: ImageDraftDto[keyof ImageDraftDto]) {
+  return left === right || (
+    Array.isArray(left) && Array.isArray(right)
+    && left.length === right.length && left.every((tag, index) => tag === right[index])
+  );
+}
+
+/** Only changed fields travel with an edit, never a whole card or a queue snapshot. */
+export function imageDraftChange(previous: ImageDraftDto, next: ImageDraftDto): ImageDraftChangeDto | null {
+  const before: Partial<ImageDraftDto> = {};
+  const after: Partial<ImageDraftDto> = {};
+  for (const field of imageDraftFields) {
+    if (sameDraftValue(previous[field], next[field])) continue;
+    Object.assign(before, { [field]: previous[field] });
+    Object.assign(after, { [field]: next[field] });
+  }
+  return Object.keys(before).length ? { before, after } : null;
+}
+
+/** Never overwrite a field that has since been edited by another owner. */
+export function reverseImageDraftChange(draft: ImageDraftDto, change: ImageDraftChangeDto) {
+  const next = { ...draft };
+  for (const field of imageDraftFields) {
+    const expected = change.after[field];
+    const value = change.before[field];
+    if (expected !== undefined && value !== undefined && sameDraftValue(draft[field], expected)) {
+      Object.assign(next, { [field]: value });
+    }
+  }
+  return next;
+}
 
 export type ImageUpdateItemInputDto = {
   id: string;

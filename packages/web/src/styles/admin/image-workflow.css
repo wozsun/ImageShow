@@ -13,6 +13,27 @@
   --admin-shadow-preview: light-dark(rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.64));
 }
 
+.draft-history {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.draft-history button.icon {
+  flex-basis: 38px;
+  width: 38px;
+  min-height: 38px;
+}
+.draft-history-redo > .app-icon {
+  transform: scaleX(-1);
+}
+@media (max-width: 760px) {
+  .draft-history button.icon {
+    flex-basis: 44px;
+    width: 44px;
+    min-height: 44px;
+  }
+}
+
 .workflow-collapse-toggle {
   display: none;
 }

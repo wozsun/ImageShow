@@ -1,12 +1,6 @@
 export type ImageElementSource = {
   src: string;
-  srcSet?: string;
-  sizes?: string;
   loading?: "eager" | "lazy";
-};
-
-export type ImageElementLoadResult = {
-  decoded: boolean;
 };
 
 function imageAbortError() {
@@ -19,22 +13,20 @@ export function clearImageElement(element: HTMLImageElement) {
   element.onload = null;
   element.onerror = null;
   element.removeAttribute("src");
-  element.removeAttribute("srcset");
-  element.removeAttribute("sizes");
 }
 
 /**
  * Loads and decodes a source on the final DOM image node.
  *
- * Listeners are installed before source attributes. Abort synchronously
- * removes listeners and all request-producing attributes.
+ * Listeners are installed before setting src. Abort synchronously
+ * removes the listeners and source.
  */
 export function loadImageElement(
   element: HTMLImageElement,
   source: ImageElementSource,
   signal: AbortSignal
 ) {
-  return new Promise<ImageElementLoadResult>((resolve, reject) => {
+  return new Promise<void>((resolve, reject) => {
     let settled = false;
     let decodeStarted = false;
 
@@ -45,32 +37,26 @@ export function loadImageElement(
       element.onload = null;
       element.onerror = null;
     };
-    const finish = (
-      outcome: "resolve" | "reject",
-      value: ImageElementLoadResult | unknown
-    ) => {
+    const finish = (outcome: "resolve" | "reject", error?: unknown) => {
       if (settled) return;
       settled = true;
       removeListeners();
-      if (outcome === "resolve") {
-        resolve(value as ImageElementLoadResult);
-      } else {
-        reject(value);
-      }
+      if (outcome === "resolve") resolve();
+      else reject(error);
     };
     const decodeLoadedImage = () => {
       if (decodeStarted || settled) return;
       decodeStarted = true;
       void element.decode().then(
-        () => finish("resolve", { decoded: true }),
+        () => finish("resolve"),
         () => {
           if (signal.aborted) {
             finish("reject", signal.reason ?? imageAbortError());
             return;
           }
           // A decode rejection does not necessarily mean the already loaded
-          // image is undisplayable. Report it undecoded and release the slot.
-          finish("resolve", { decoded: false });
+          // image is undisplayable. Keep the image and release the slot.
+          finish("resolve");
         }
       );
     };
@@ -98,8 +84,6 @@ export function loadImageElement(
     element.addEventListener("load", onLoad);
     element.addEventListener("error", onError);
     signal.addEventListener("abort", onAbort, { once: true });
-    if (source.sizes) element.setAttribute("sizes", source.sizes);
-    if (source.srcSet) element.setAttribute("srcset", source.srcSet);
     element.setAttribute("src", source.src);
 
     // Cached resources can already be complete before some DOM shims dispatch

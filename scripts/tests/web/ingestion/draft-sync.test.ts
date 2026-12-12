@@ -611,12 +611,8 @@ test("[Web/内容接入] 任务卡片连续文本只在失焦发布一次并围�
   const matchMedia = (query: string) => ({
     matches: false,
     media: query,
-    onchange: null,
-    addListener() {},
-    removeListener() {},
     addEventListener() {},
-    removeEventListener() {},
-    dispatchEvent: () => true
+    removeEventListener() {}
   });
   class ResizeObserverStub {
     observe() {}

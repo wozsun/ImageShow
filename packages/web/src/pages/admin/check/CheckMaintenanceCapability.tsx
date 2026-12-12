@@ -301,7 +301,7 @@ function StorageMaintenanceDialog({
                 </div>
               </dl>
             </section>
-            <p className="notice-line">
+            <p>
               以上仅为当前检查预览。执行时服务端会在独占维护锁内重新读取数据库和完整存储快照；
               恢复需找到尺寸、体积和摘要一致的同档副本，没有可用副本时会报告失败并保留文件供人工恢复。
               {summary && (
@@ -596,7 +596,7 @@ function RebuildConfirmation({
             </button>
           </header>
           <div className="operation-body">
-            <p className="notice-line">
+            <p>
               只清理自有的核心与派生图片键；不会修改 PostgreSQL 图片、管理员会话、
               限流数据或随机历史。
             </p>

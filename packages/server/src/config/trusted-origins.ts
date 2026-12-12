@@ -4,7 +4,7 @@ import { getRuntimeConfig } from "./runtime-config-store.ts";
 
 type TrustedOriginConfig = Pick<RuntimeConfig, "site" | "embed">;
 
-export function trustedOriginSources(config: TrustedOriginConfig = getRuntimeConfig()) {
+export function trustedOriginSources(config: TrustedOriginConfig) {
   const siteSources = configuredSiteDomains(config.site).flatMap((domain) => {
     const siteUrl = new URL(`https://${domain}`);
     const authority = `${siteUrl.hostname}${siteUrl.port ? `:${siteUrl.port}` : ""}`;

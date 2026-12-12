@@ -122,7 +122,7 @@ export const LazyGalleryImage = memo(function LazyGalleryImage({
       priority: inViewport()
         ? imageLoadPriority.viewport
         : imageLoadPriority.nearby,
-      run: (signal) => loadImageElement(image, { src }, signal).then(() => undefined)
+      run: (signal) => loadImageElement(image, { src }, signal)
     });
     taskRef.current = task;
     void task.result.then((result) => {

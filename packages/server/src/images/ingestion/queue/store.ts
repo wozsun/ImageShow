@@ -25,7 +25,8 @@ import type {
   CompletedIngestionReceipt,
   IngestionQueueSnapshot,
   IngestionQueueType,
-  IngestionSessionPair
+  IngestionSessionPair,
+  StoredIngestionSession
 } from "../sessions/model.ts";
 import {
   defaultQueueMetadata,
@@ -154,9 +155,32 @@ export async function scanIngestionQueueAction(
     (maximumOrder === 0 ? cursor !== 0 : cursor < 1) ||
     !Number.isSafeInteger(limit) ||
     limit < 1 ||
-    limit > appConfig.ingestionRuntime.queueActionBatchSize
+    limit > ingestionBatchHardLimit
   )
     throw new RangeError("Redis ingestion action scan range is invalid");
+  // HTTP metadata actions can cover an entire batch. Keep individual Lua
+  // scans small so one request does not monopolize Redis.
+  const items: StoredIngestionSession[] = [];
+  let nextCursor: number | null = cursor;
+  do {
+    const page = await scanActionPage(
+      run, owner, queue, maximumOrder, nextCursor,
+      Math.min(limit - items.length, appConfig.ingestionRuntime.queueActionBatchSize)
+    );
+    items.push(...page.items);
+    nextCursor = page.nextCursor;
+  } while (nextCursor !== null && items.length < limit);
+  return { items, nextCursor };
+}
+
+async function scanActionPage(
+  run: IngestionSessionCommandRunner,
+  owner: string,
+  queue: IngestionQueueType,
+  maximumOrder: number,
+  cursor: number,
+  limit: number
+) {
   const raw = await run(
     "imageshowScanIngestionQueueAction",
     ingestionOwnerQueueKey(owner, queue),
@@ -354,43 +378,6 @@ async function discoverIngestionSessionPage(
   };
 }
 
-async function discoverIngestionSessions(
-  run: IngestionSessionCommandRunner,
-  key: string,
-  mode: DiscoveryMode,
-  bound: number,
-  limit: number,
-  maximumLimit: number,
-  runnableTail = 0
-) {
-  return (
-    await discoverIngestionSessionPage(
-      run,
-      key,
-      mode,
-      bound,
-      limit,
-      maximumLimit,
-      runnableTail
-    )
-  ).items;
-}
-
-export function discoverRunnableIngestionSessions(
-  run: IngestionSessionCommandRunner,
-  limit = appConfig.ingestionRuntime.ingestionSessionScanBatchSize
-) {
-  return discoverIngestionSessions(
-    run,
-    ingestionRunnableKey,
-    "runnable",
-    0,
-    limit,
-    appConfig.ingestionRuntime.ingestionSessionScanBatchSize,
-    0
-  );
-}
-
 export function discoverRunnableIngestionSessionPage(
   run: IngestionSessionCommandRunner,
   cursorScore: number,
@@ -408,12 +395,12 @@ export function discoverRunnableIngestionSessionPage(
   );
 }
 
-export function discoverExpiredIngestionSessions(
+export async function discoverExpiredIngestionSessions(
   run: IngestionSessionCommandRunner,
   now = Date.now(),
   limit = appConfig.ingestionRuntime.expiryScanBatchSize
 ) {
-  return discoverIngestionSessions(
+  const page = await discoverIngestionSessionPage(
     run,
     ingestionExpiresKey,
     "expires",
@@ -421,6 +408,7 @@ export function discoverExpiredIngestionSessions(
     limit,
     appConfig.ingestionRuntime.expiryScanBatchSize
   );
+  return page.items;
 }
 
 export function discoverExpiryIngestionSessionPage(

@@ -7,11 +7,7 @@ import {
   type CSSProperties
 } from "react";
 import { useImageLoadScheduler } from "./ImageLoadSchedulerContext.js";
-import {
-  clearImageElement,
-  loadImageElement,
-  type ImageElementLoadResult
-} from "./image-element-loader.js";
+import { clearImageElement, loadImageElement } from "./image-element-loader.js";
 import {
   imageLoadPriority,
   type ImageLoadTaskHandle
@@ -51,7 +47,6 @@ export function ProgressiveImage({
   const [fullAttempt, setFullAttempt] = useState(0);
   const [thumbVisible, setThumbVisible] = useState(Boolean(thumbSrc));
   const [thumbFailed, setThumbFailed] = useState(false);
-  const [decodeResult, setDecodeResult] = useState<ImageElementLoadResult | null>(null);
   const [intrinsicAspectRatio, setIntrinsicAspectRatio] = useState<string | null>(null);
   const thumbRendered = Boolean(thumbSrc
     && thumbSrc !== fullSrc
@@ -75,7 +70,6 @@ export function ProgressiveImage({
     const image = fullImageRef.current;
     setFullReady(false);
     setFullFailed(false);
-    setDecodeResult(null);
     setIntrinsicAspectRatio(null);
     if (!image || !fullSrc) return;
 
@@ -84,13 +78,12 @@ export function ProgressiveImage({
       group: "detail",
       priority: imageLoadPriority.detailOriginal,
       run: async (signal) => {
-        const result = await loadImageElement(
+        await loadImageElement(
           image,
           { src: fullSrc },
           signal
         );
         if (current) {
-          setDecodeResult(result);
           setIntrinsicAspectRatio(loadedImageAspectRatio(image));
         }
       }
@@ -166,17 +159,11 @@ export function ProgressiveImage({
     };
   }, [fullReady, hasSeparateThumb, thumbVisible]);
 
-  const stateClass = fullReady
-    ? hasSeparateThumb
-      ? "is-full"
-      : "is-direct"
-    : hasSeparateThumb
-      ? "is-thumb"
-      : "is-loading";
+  const direct = fullReady && !hasSeparateThumb;
 
   return (
     <div
-      className={`progressive-image ${className} ${stateClass}`.trim()}
+      className={`progressive-image ${className}${direct ? " is-direct" : ""}`.trim()}
       style={{ ...style, aspectRatio: intrinsicAspectRatio ?? style?.aspectRatio }}
     >
       {thumbRendered && (
@@ -199,12 +186,10 @@ export function ProgressiveImage({
         >
           <img
             ref={setFullImageRef}
-            className="progressive-image-full"
             alt={alt}
             decoding="async"
             referrerPolicy="no-referrer"
             data-image-role="full"
-            data-image-decoded={decodeResult ? String(decodeResult.decoded) : undefined}
           />
         </div>
       )}

@@ -1525,21 +1525,13 @@ test("[Server/内容接入] 动态数量与加权许可器保持 FIFO、热重�
     await Promise.all(runs);
   });
 
-  await t.test("等待与交接取消、活动异常和启动 hook 异常均释放数量许可", async (subtest) => {
-    const limiter = new DynamicConcurrencyLimiter(() => 1, cancellationError);
+  await t.test("等待与交接取消、活动异常均释放数量许可", async (subtest) => {
+    let limit = 1;
+    const limiter = new DynamicConcurrencyLimiter(() => limit, cancellationError);
     const firstRelease = Promise.withResolvers<void>();
     const waitingController = new AbortController();
     const handoffError = new Error("cancelled at permit handoff");
-    let handoffAbortReads = 0;
-    const handoffSignal = {
-      get aborted() {
-        handoffAbortReads += 1;
-        return handoffAbortReads >= 4;
-      },
-      reason: handoffError,
-      addEventListener() {},
-      removeEventListener() {}
-    } as unknown as AbortSignal;
+    const handoffController = new AbortController();
     const starts: string[] = [];
     subtest.after(() => firstRelease.resolve());
     const first = limiter.run(new AbortController().signal, async () => {
@@ -1549,16 +1541,23 @@ test("[Server/内容接入] 动态数量与加权许可器保持 FIFO、热重�
     const waiting = limiter.run(waitingController.signal, async () => {
       starts.push("cancelled-waiter");
     });
-    const handoff = limiter.run(handoffSignal, async () => {
+    const handoff = limiter.run(handoffController.signal, async () => {
       starts.push("cancelled-handoff");
     });
     await waitForTurns(() => starts.length === 1, "first permit did not start");
     const waitingError = new Error("waiting cancelled");
     waitingController.abort(waitingError);
     await assert.rejects(waiting, (error) => error === waitingError);
+    // refresh 同步授予许可，在异步工作开始前取消。
+    limit = 2;
+    limiter.refresh();
+    assert.equal(limiter.snapshot().active, 2);
+    handoffController.abort(handoffError);
+    await assert.rejects(handoff, (error) => error === handoffError);
+    assert.equal(limiter.snapshot().active, 1);
+    limit = 1;
     firstRelease.resolve();
     await first;
-    await assert.rejects(handoff, (error) => error === handoffError);
     assert.deepEqual(starts, ["first"]);
 
     const workError = new Error("work failed");
@@ -1568,23 +1567,6 @@ test("[Server/内容接入] 动态数量与加权许可器保持 FIFO、热重�
       }),
       (error) => error === workError
     );
-    const hookError = new Error("start hook failed");
-    let hookWorkStarted = false;
-    await assert.rejects(
-      limiter.run(
-        new AbortController().signal,
-        async () => {
-          hookWorkStarted = true;
-        },
-        {
-          onStarted: () => {
-            throw hookError;
-          }
-        }
-      ),
-      (error) => error === hookError
-    );
-    assert.equal(hookWorkStarted, false);
     assert.equal(
       await limiter.run(new AbortController().signal, async () => "released"),
       "released"
@@ -1666,35 +1648,33 @@ test("[Server/内容接入] 动态数量与加权许可器保持 FIFO、热重�
   });
 
   await t.test("加权许可处理等待取消、交接取消和异常释放", async (subtest) => {
-    const limiter = new DynamicWeightedLimiter(() => 2, cancellationError);
+    let limit = 2;
+    const limiter = new DynamicWeightedLimiter(() => limit, cancellationError);
     const firstRelease = Promise.withResolvers<void>();
     const waitingController = new AbortController();
     const handoffError = new Error("weighted handoff cancelled");
-    let handoffAbortReads = 0;
-    const handoffSignal = {
-      get aborted() {
-        handoffAbortReads += 1;
-        return handoffAbortReads >= 4;
-      },
-      reason: handoffError,
-      addEventListener() {},
-      removeEventListener() {}
-    } as unknown as AbortSignal;
+    const handoffController = new AbortController();
     subtest.after(() => firstRelease.resolve());
     const first = limiter.run(2, new AbortController().signal, async () => {
       await firstRelease.promise;
     });
     const waiting = limiter.run(1, waitingController.signal, async () => undefined);
-    const handoff = limiter.run(2, handoffSignal, async () => {
+    const handoff = limiter.run(2, handoffController.signal, async () => {
       assert.fail("cancelled weighted handoff must not start");
     });
     await nextTurn();
     const waitingError = new Error("weighted waiting cancelled");
     waitingController.abort(waitingError);
     await assert.rejects(waiting, (error) => error === waitingError);
+    limit = 4;
+    limiter.refresh();
+    assert.equal(limiter.snapshot().activeWeight, 4);
+    handoffController.abort(handoffError);
+    await assert.rejects(handoff, (error) => error === handoffError);
+    assert.equal(limiter.snapshot().activeWeight, 2);
+    limit = 2;
     firstRelease.resolve();
     await first;
-    await assert.rejects(handoff, (error) => error === handoffError);
     const workError = new Error("weighted work failed");
     await assert.rejects(
       limiter.run(2, new AbortController().signal, async () => {

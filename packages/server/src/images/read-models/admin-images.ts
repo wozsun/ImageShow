@@ -28,10 +28,7 @@ import {
   type ImageAdminInfoRecord,
   type EditableImageSnapshotRecordWithTags
 } from "../presenter.ts";
-import {
-  buildImageListFilters,
-  buildResolvedReadyImageListFilters
-} from "./list-filters.ts";
+import { buildImageFilterSql } from "./image-filter-sql.ts";
 import { fetchAdminImageOffsetRows } from "./pagination.ts";
 
 export type AdminImageListQuery = {
@@ -70,32 +67,27 @@ async function readAdminImagePage(query: AdminImageListQuery): Promise<AdminImag
     sort_by: query.sort_by ?? defaultAdminImageSort.sort_by,
     order: query.order ?? defaultAdminImageSort.order
   };
-  let readyPlan: Awaited<ReturnType<typeof resolveImageFilterPlan>> | null = null;
-  if (query.status === "ready") {
-    readyPlan = await resolveImageFilterPlan(query, { redisMode: "required" });
-    // The ready index is ordered by image ID, which carries the image time. Entry time uses PostgreSQL's authoritative order instead of reordering only the cached page.
-    if (sort.sort_by === "image_time" && !query.group && !query.mark_group) {
-      const cached = await readReadyImagePageWindow(readyPlan, window, sort.order);
-      if (cached.status === "redis_unavailable") throw cached.error;
-      if (cached.status === "hit") {
-        const images = await adminImageListItemsWithTags(
-          cached.value.items.map((item) => ({
-            ...item,
-            status: "ready",
-            deleted_at: null,
-            purge_pending: false
-          }))
-        );
-        return {
-          items: images,
-          total: cached.value.total
-        };
-      }
+  const plan = await resolveImageFilterPlan(query, { redisMode: "required" });
+  // The ready index orders by image time. Entry time and group membership require PostgreSQL.
+  if (query.status === "ready" && sort.sort_by === "image_time" && !query.group && !query.mark_group) {
+    const cached = await readReadyImagePageWindow(plan, window, sort.order);
+    if (cached.status === "redis_unavailable") throw cached.error;
+    if (cached.status === "hit") {
+      const images = await adminImageListItemsWithTags(
+        cached.value.items.map((item) => ({
+          ...item,
+          status: "ready",
+          deleted_at: null,
+          purge_pending: false
+        }))
+      );
+      return {
+        items: images,
+        total: cached.value.total
+      };
     }
   }
-  const { params, where } = readyPlan
-    ? buildResolvedReadyImageListFilters(readyPlan)
-    : await buildImageListFilters(query, { redisMode: "required" });
+  const { params, where } = buildImageFilterSql({ status: query.status, plan });
 
   if (query.group) {
     params.push(query.group);

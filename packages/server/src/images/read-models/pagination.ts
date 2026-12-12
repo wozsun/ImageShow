@@ -1,4 +1,4 @@
-import { pool, type DatabaseReader } from "../../core/database/pools.ts";
+import type { DatabaseReader } from "../../core/database/pools.ts";
 import {
   defaultAdminImageSort,
   type AdminImageSort,
@@ -10,7 +10,7 @@ import {
   type ImageBrowsePosition
 } from "../cursor.ts";
 import type { ImageFilterPlan } from "../filter-plan.ts";
-import { buildResolvedReadyImageListFilters } from "./list-filters.ts";
+import { buildImageFilterSql } from "./image-filter-sql.ts";
 import {
   adminImageListPresentationColumns,
   adminImageListPresentationColumnsWithTags,
@@ -25,7 +25,7 @@ export async function fetchAdminImageOffsetRows(
   where: string[],
   params: unknown[],
   window: PageWindow,
-  reader: DatabaseReader = pool,
+  reader: DatabaseReader,
   sort: Readonly<AdminImageSort> = defaultAdminImageSort
 ) {
   const direction = sort.order === "oldest" ? "ASC" : "DESC";
@@ -62,14 +62,16 @@ export async function fetchPublicImageCardPage(
   context: ImageBrowseContext,
   view: PublicImageView,
   position: ImageBrowsePosition | undefined,
-  reader: DatabaseReader = pool
+  reader: DatabaseReader
 ): Promise<PublicImagePageRows> {
   const ordered = context.order !== "random";
-  const { params, where } = buildResolvedReadyImageListFilters(
-    plan,
-    ordered && position
-      ? { comparison: context.order === "oldest" ? ">" : "<", id: position.id }
-      : undefined
+  const { params, where } = buildImageFilterSql(
+    { status: "ready", plan },
+    {
+      idBound: ordered && position
+        ? { comparison: context.order === "oldest" ? ">" : "<", id: position.id }
+        : undefined
+    }
   );
   const parameter = (value: unknown) => {
     params.push(value);

@@ -106,7 +106,7 @@ function GroupAdminContent({ settings }: { settings: AdminSettings }) {
     } finally { setDeleting(false); }
   };
   return (
-    <section ref={toolbarRef} className="workspace workspace-paged workspace-contained workspace-has-toolbar vocabulary-page group-admin-page">
+    <section ref={toolbarRef} className="workspace workspace-paged workspace-contained workspace-has-toolbar vocabulary-page">
       <div className="vocabulary-toolbar">
         <WorkspaceHeader title="分组管理"
           description={`共 ${items.length} 个分组${query.isPending ? " · 加载中" : ""}`}

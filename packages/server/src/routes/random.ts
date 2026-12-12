@@ -3,6 +3,7 @@ import {
   analyticsDirectHost,
   analyticsHostPattern,
   analyticsOtherHost,
+  brightnesses,
   randomApiOptionOther,
   randomApiOptionUsed,
   randomImageSizes,
@@ -25,7 +26,7 @@ import { reserveRandomRequest } from "../random/rate-limit.ts";
 import { apiErrorResponse, apiSuccess } from "../core/http/responses.ts";
 import { presentRandomJsonItems } from "../random/json-presentation.ts";
 import {
-  randomBrightnesses,
+  parseLimitCount,
   randomRequestDeviceValues,
   requestedRandomImageCount,
   singleQueryValue
@@ -64,13 +65,13 @@ function refererHost(value: string | undefined) {
 const enumeratedOptions: Record<string, readonly string[]> = {
   size: randomImageSizes,
   device: randomRequestDeviceValues,
-  brightness: [...randomBrightnesses, "all"]
+  brightness: [...brightnesses, "all"]
 };
 const presenceOptions = ["seed", "fallback", "theme", "tag", "author", "id", "group"];
 
 function limitBucket(value: string) {
-  const limit = /^\d{1,6}$/u.test(value) ? Number(value) : 0;
-  if (limit < 1) return randomApiOptionOther;
+  const limit = parseLimitCount(value);
+  if (limit === null) return randomApiOptionOther;
   if (limit === 1) return "1";
   if (limit <= 10) return "2-10";
   return limit <= 50 ? "11-50" : "51+";

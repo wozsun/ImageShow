@@ -1,6 +1,7 @@
-import type {
-  IngestionQueueActionInputDto,
-  IngestionQueueActionResultDto
+import {
+  ingestionBatchHardLimit,
+  type IngestionQueueActionInputDto,
+  type IngestionQueueActionResultDto
 } from "@imageshow/shared/browser";
 import type { AdminSession } from "../../../core/http/admin-session-context.ts";
 import {
@@ -8,6 +9,7 @@ import {
   requireIngestionActionScope
 } from "./action-scope.ts";
 import type { IngestionIrreversibleCoordinator } from "../execution/irreversible-coordinator.ts";
+import { withDraftHistory } from "./draft-history.ts";
 import { executeIngestionQueueActionBatch } from "./action-handlers.ts";
 import {
   resolveIngestionQueueActionCursor,
@@ -70,23 +72,27 @@ export async function runIngestionQueueAction(
     ...(input.request.continuation
       ? { continuation: input.request.continuation }
       : {}),
-    execute: async () => {
+    execute: () => withDraftHistory(input.repository, input.session, input.request, async (request) => {
       assertScope();
-      const exactSessions = input.request.items
-        ? await input.repository.readSessions(input.session.username, input.request.items)
+      const exactSessions = request.items
+        ? await input.repository.readSessions(input.session.username, request.items)
         : null;
+      if (request.action === "restore_metadata" && !exactSessions) {
+        throw new Error("Draft history requires an exact task list");
+      }
       const skipped: IngestionQueueActionResultDto["items"] = [];
       const scanned =
-        exactSessions && input.request.items
+        exactSessions && request.items
           ? {
               items: exactSessions.flatMap((session, index) => {
                 if (
                   !session ||
                   session === ingestionSessionIncarnationMismatch ||
-                  session.queue !== input.request.queue
+                  session.queue !== request.queue
                 ) {
                   skipped.push({
-                    ...input.request.items![index]!,
+                    session_id: request.items![index]!.session_id,
+                    image_id: request.items![index]!.image_id,
                     status: "skipped",
                     code: "ingestion_action_predicate_changed",
                     message: "任务身份已变化或不属于当前队列"
@@ -99,16 +105,17 @@ export async function runIngestionQueueAction(
             }
           : await input.repository.scanAction(
               input.session.username,
-              input.request.queue,
+              request.queue,
               resolved.watermark.max_accepted_order,
-              resolved.cursor
+              resolved.cursor,
+              request.action === "apply_metadata" ? ingestionBatchHardLimit : undefined
             );
       assertScope();
       const items = await executeIngestionQueueActionBatch({
         repository: input.repository,
         coordinator: input.coordinator,
         owner: input.session.username,
-        request: input.request,
+        request,
         sessions: scanned.items,
         capturedRevision: resolved.watermark.captured_queue_revision,
         abortActive: input.abortActive,
@@ -119,7 +126,7 @@ export async function runIngestionQueueAction(
       const continuation = signIngestionQueueActionContinuation({
         tokens: input.tokens,
         nextCursor: scanned.nextCursor,
-        request: input.request,
+        request,
         resolved
       });
       return {
@@ -129,6 +136,6 @@ export async function runIngestionQueueAction(
         ...(continuation ? { continuation } : {}),
         items
       };
-    }
+    })
   });
 }

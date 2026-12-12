@@ -1,7 +1,7 @@
 type ImageRangeSelectionOptions = {
   pageIds: string[];
   selectedIds: string[];
-  anchorId: string | null;
+  anchorId: string;
   targetId: string;
   checked: boolean;
 };
@@ -69,16 +69,7 @@ function updateImageRangeSelection({
     );
   }
 
-  const anchorIndex = anchorId === null ? -1 : pageIds.indexOf(anchorId);
-  if (anchorIndex < 0) {
-    return updateSingleImageSelection(
-      pageIds,
-      selectedIds,
-      targetId,
-      checked
-    );
-  }
-
+  const anchorIndex = pageIds.indexOf(anchorId);
   const selected = new Set(selectedIdsInPageOrder(
     pageIds,
     selectedIds

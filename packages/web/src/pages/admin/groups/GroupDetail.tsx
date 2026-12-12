@@ -348,7 +348,6 @@ function GroupDetailContent({ slug, settings }: { slug: string; settings: AdminS
         page={navigation.pageNumber}
         totalPages={navigation.totalPages}
         disabled={interfaceBusy || navigation.isFetching}
-        nextDisabled={navigation.pageNumber >= navigation.totalPages}
         onPageChange={(page) => navigation.loadPage(page, interfaceBusy)}
       />
       {detail.item && detail.Modal && (

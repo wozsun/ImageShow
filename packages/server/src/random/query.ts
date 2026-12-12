@@ -1,6 +1,8 @@
 import { appConfig } from "@imageshow/shared";
 import {
   TagFilterError,
+  brightnesses,
+  devices,
   normalizeTagExpression,
   parseTagFilter,
   randomFallbackDimensions,
@@ -10,6 +12,7 @@ import {
   slugMaxLength,
   slugPattern,
   unsetSelector,
+  type Brightness,
   type TagExpression,
   type RandomFallbackDimension,
   type RandomImageSize,
@@ -19,10 +22,7 @@ import {
 import { apiErrorResponse } from "../core/http/responses.ts";
 import { expandRandomTimeVariables } from "./time-variables.ts";
 
-export const randomDevices = ["pc", "mb"] as const;
-export const randomBrightnesses = ["dark", "light"] as const;
-export const randomRequestDeviceValues = ["pc", "mb", "all", "auto"] as const;
-export type RandomBrightness = (typeof randomBrightnesses)[number];
+export const randomRequestDeviceValues = [...devices, "all", "auto"] as const;
 export type RandomRequestDevice = (typeof randomRequestDeviceValues)[number];
 
 export type RandomSelectorGroup = {
@@ -40,7 +40,7 @@ export type ParsedRandomQuery = {
   fallback: RandomFallbackDimension[];
   seed: string | null;
   device: RandomRequestDevice;
-  brightness: RandomBrightness | null;
+  brightness: Brightness | null;
   theme: RandomSelectorGroup;
   tag: TagExpression;
   tagExclude: string[];
@@ -90,7 +90,7 @@ const randomSingleValueQuery = new Set([
   "size",
   "limit"
 ]);
-const randomBrightnessSet = new Set(randomBrightnesses);
+const randomBrightnessSet: ReadonlySet<string> = new Set(brightnesses);
 const randomFallbackDimensionSet: ReadonlySet<string> = new Set(randomFallbackDimensions);
 const disallowedSelectorCharacters = /[\u0000-\u001f\u007f]/u;
 const fullUuidPattern = new RegExp(
@@ -98,10 +98,6 @@ const fullUuidPattern = new RegExp(
   "iu"
 );
 const uuidSuffixPattern = /^[0-9a-f]{12}$/iu;
-
-export function isRandomBrightness(value: string): value is RandomBrightness {
-  return randomBrightnessSet.has(value as RandomBrightness);
-}
 
 /** Fallback list items, trimmed and lowercased; blank items are dropped. */
 function fallbackTerms(value: string) {
@@ -241,7 +237,7 @@ function parseRandomTagFilter(values: readonly string[]) {
 }
 
 /** Reads a positive count capped at the JSON maximum; null means the value is not a count. */
-function parseLimitCount(raw: string): number | null {
+export function parseLimitCount(raw: string): number | null {
   if (!/^\d+$/u.test(raw)) return null;
   const significant = raw.replace(/^0+/u, "");
   if (!significant) return null;
@@ -261,7 +257,7 @@ function parseLimitCount(raw: string): number | null {
  */
 export function requestedRandomImageCount(
   query: URLSearchParams,
-  maxItems: number = appConfig.runtimeDefaults.site.random_max_items
+  maxItems: number
 ): number | null {
   const raw = singleQueryValue(query, "limit")?.trim();
   const count = raw ? parseLimitCount(raw) : 1;
@@ -449,7 +445,7 @@ export function parseRandomQuery(
   const submittedBrightness = singleQueryValue(query, "brightness")?.trim().toLowerCase();
   // brightness=all is the explicit spelling of "not specified".
   const brightness = submittedBrightness === "all" ? null : submittedBrightness || null;
-  if (brightness && !isRandomBrightness(brightness)) {
+  if (brightness && !randomBrightnessSet.has(brightness)) {
     return apiErrorResponse(
       { status: 400, message: "Bad Request: Invalid brightness" },
       { field: "brightness" }
@@ -502,7 +498,7 @@ export function parseRandomQuery(
     fallback,
     seed,
     device: device as RandomRequestDevice,
-    brightness: brightness as RandomBrightness | null,
+    brightness: brightness as Brightness | null,
     theme: theme.selectors,
     tag: tag.expression,
     tagExclude: tag.exclude,

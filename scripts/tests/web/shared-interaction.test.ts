@@ -320,12 +320,8 @@ test("[Web/共享交互] 直接激活在键盘视口中延后目标聚焦并区�
   const matchMedia = (query: string) => ({
     matches: query.includes("max-width: 760px"),
     media: query,
-    onchange: null,
-    addListener() {},
-    removeListener() {},
     addEventListener() {},
-    removeEventListener() {},
-    dispatchEvent: () => true
+    removeEventListener() {}
   });
   let animationFrame = 0;
   const frameTimers = new Map<number, ReturnType<typeof setTimeout>>();

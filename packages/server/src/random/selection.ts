@@ -63,11 +63,11 @@ export async function selectRandomImages(
   let recent: Set<string> | undefined;
   const relaxed: RandomFallbackDimension[] = [];
   let current = parsed;
+  let query = original;
   const pending = [...parsed.fallback];
 
   while (true) {
     signal.throwIfAborted();
-    const query = normalizeRandomQuery(current, slugs);
     let items: SelectedReadyImage[] = [];
     if (!query.unmatchable) {
       recent ??= parsed.seed === null
@@ -113,10 +113,10 @@ export async function selectRandomImages(
     }
     if (!next) break;
     current = next;
+    query = normalizeRandomQuery(current, slugs);
   }
 
-  const axes = resolveCandidateAxes(parsed.device, parsed.brightness, userAgent);
-  const hasFilters = axes.device !== "auto" || axes.brightness ||
+  const hasFilters = parsed.device !== "auto" || parsed.brightness ||
     hasSelectors(parsed.theme) || parsed.tag !== null || parsed.tagExclude.length > 0 ||
     hasSelectors(parsed.author);
   return apiErrorResponse(

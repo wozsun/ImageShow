@@ -1,4 +1,4 @@
-import type { ImageDraftDto } from "@imageshow/shared/browser";
+import { appendImageTags, type ImageDraftDto } from "@imageshow/shared/browser";
 import type {
   IngestionCommonAttributeField,
   IngestionDetectedClassification,
@@ -103,13 +103,13 @@ export function ingestionAttributeDefaultsPatch(
 ): Partial<ImageDraftDto> {
   const phase = ingestionAttributePhase(job);
   if (phase === "locked") return {};
+  const tags = defaults.tags.length ? appendImageTags(job.draft.tags, defaults.tags) : undefined;
+  if (tags === null) return {};
   return {
     ...(phase === "initial"
       ? initialAttributePatch(job, defaults)
       : readyAttributePatch(job, defaults)),
-    ...(defaults.tags.length
-      ? { tags: [...new Set([...job.draft.tags, ...defaults.tags])] }
-      : {})
+    ...(tags ? { tags } : {})
   };
 }
 

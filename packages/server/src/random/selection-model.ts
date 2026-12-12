@@ -1,21 +1,18 @@
 import {
+  brightnesses,
   detectDeviceFromUserAgent,
+  devices,
+  type Brightness,
   type Device
 } from "@imageshow/shared/browser";
 import type { ReadyImageCacheItem } from "../images/ready-cache/model.ts";
-import {
-  isRandomBrightness,
-  randomBrightnesses,
-  randomDevices,
-  type RandomBrightness,
-  type RandomRequestDevice
-} from "./query.ts";
+import type { RandomRequestDevice } from "./query.ts";
 
 export type SelectedReadyImage = ReadyImageCacheItem;
 
 export function resolveCandidateAxes(
   device: RandomRequestDevice,
-  brightness: RandomBrightness | null,
+  brightness: Brightness | null,
   userAgent: string
 ) {
   const detectedDevice = device === "auto"
@@ -27,17 +24,10 @@ export function resolveCandidateAxes(
   } else if (device === "auto" && detectedDevice) {
     deviceCandidates = [detectedDevice];
   } else {
-    deviceCandidates = [...randomDevices];
+    deviceCandidates = [...devices];
   }
-  const brightnessCandidates =
-    brightness
-      && isRandomBrightness(brightness)
-      ? [brightness]
-      : [...randomBrightnesses];
   return {
     deviceCandidates,
-    brightnessCandidates,
-    device,
-    brightness
+    brightnessCandidates: brightness ? [brightness] : [...brightnesses]
   };
 }

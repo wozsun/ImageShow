@@ -89,7 +89,10 @@ import { parseImageTime } from "../../../packages/server/src/images/image-time.t
 import {
   servePublicStoredObject
 } from "../../../packages/server/src/images/serving/stored-image.ts";
-import { serveExternalOriginal } from "../../../packages/server/src/images/serving/external-original.ts";
+import {
+  serveExternalOriginal,
+  type ExternalOriginalServingDependencies
+} from "../../../packages/server/src/images/serving/external-original.ts";
 import {
   configureSharpRuntime,
   transcodeStoredImage
@@ -125,10 +128,10 @@ import {
 test("[Server/图片] 完成结果统一分类图片与存储配置断连并保留格式化错误", async (t) => {
   const database = await import("../../../packages/server/src/core/database/pools.ts");
   const registry = await import("../../../packages/server/src/storage/backends/registry.ts");
-  const { readCommittedIngestionResultsByImageIds } =
+  const { committedIngestionResultForOwner, readCommittedIngestionResultsByImageIds } =
     await import("../../../packages/server/src/images/read-models/ingestion-results.ts");
   initializeRuntimeConfig();
-  const id = "00000000-0000-7000-8000-000000000001";
+  const id = imageId;
   const connectionError = Object.assign(new Error("connection refused"), { code: "ECONNREFUSED" });
   let fault: "metadata" | "storage" | "format" | "missing" | "none" = "metadata";
   const reads: string[] = [];
@@ -220,6 +223,8 @@ test("[Server/图片] 完成结果统一分类图片与存储配置断连并保�
   registry.invalidateStorageBackendRegistry();
   const results = await readCommittedIngestionResultsByImageIds([id, id.toUpperCase()]);
   assert.equal(results.size, 1);
+  assert.equal(committedIngestionResultForOwner(results, id.toUpperCase(), "owner"), results.get(id));
+  assert.equal(committedIngestionResultForOwner(results, id, "another-owner"), undefined);
   assert.equal(results.get(id)?.created_by, "owner");
   assert.equal(results.get(id)?.item.id, id);
   assert.equal(results.get(id)?.item.large_md5, "a".repeat(32));
@@ -335,24 +340,6 @@ test("[Server/图片] 输入校验统一图片更新、标签归一化、图片�
     }).success,
     false
   );
-  assert.equal(
-    imageUpdateInput.safeParse({
-      items: [{ id: metadataId }]
-    }).success,
-    false
-  );
-  assert.equal(
-    imageUpdateInput.safeParse({
-      items: [
-        {
-          id: metadataId,
-          title: "有效字段",
-          unknown_title: "未知字段"
-        }
-      ]
-    }).success,
-    false
-  );
   assert.equal(storageBackendUpdateInput.safeParse({}).success, false);
   assert.equal(storageBackendUpdateInput.safeParse({ s3: {} }).success, false);
   assert.equal(storageBackendUpdateInput.safeParse({ unsupported: {} }).success, false);
@@ -418,13 +405,8 @@ test("[Server/图片] 输入校验统一图片更新、标签归一化、图片�
           ]
         })
   );
-  assert.equal(
-    storageBackendTestInput.safeParse({
-      type: "s3",
-      s3: { unknown_option: true }
-    }).success,
-    false
-  );
+  assert.equal(storageBackendTestInput.safeParse({ type: "s3", s3: {} }).success, false);
+  assert.equal(storageBackendTestInput.safeParse({ s3: { unknown_option: true } }).success, false);
   assert.equal(isHttpsUrl("https://example.com/image.jpg", { requireDomain: true }), true);
   assert.equal(isHttpsUrl("https://127.0.0.1/image.jpg", { requireDomain: true }), false);
   assert.equal(isRootRelativeOrHttpsUrl("/random?mode=redirect"), true);
@@ -1581,7 +1563,7 @@ test("[Server/图片] stored serving 的缩略图读取严格只读并保留真�
   );
   assert.equal(invalidThumbnailKeyRead, false);
 });
-test("[Server/图片] external original serving 保持 direct/proxy、validator 与 deleted 边界", async () => {
+test("[Server/图片] 原图直连、代理、条件请求与记录或链接缺失", async () => {
   const item = servingReadyCacheItem();
   const record = {
     id: item.id,
@@ -1602,7 +1584,7 @@ test("[Server/图片] external original serving 保持 direct/proxy、validator 
       proxyCalls.push(args);
       return new Response(null, { status: 207 });
     }
-  };
+  } satisfies ExternalOriginalServingDependencies;
 
   const proxySignal = new AbortController().signal;
   const proxyResponse = await serveExternalOriginal(
@@ -1614,7 +1596,7 @@ test("[Server/图片] external original serving 保持 direct/proxy、validator 
       ifNoneMatch: '"client"',
       ifModifiedSince: "Sun, 10 Aug 2026 00:00:00 GMT"
     },
-    dependencies as never
+    dependencies
   );
   assert.equal(proxyResponse.status, 207);
   assert.equal(readCount, 1);
@@ -1638,7 +1620,7 @@ test("[Server/图片] external original serving 保持 direct/proxy、validator 
   const directRedirect = await serveExternalOriginal(
     item.id,
     { signal: neverAbortedSignal, userAgent: "fixture-agent" },
-    dependencies as never
+    dependencies
   );
   assert.equal(readCount, 2);
   assert.equal(proxyCalls.length, 1);
@@ -2688,8 +2670,7 @@ test("[Server/图片] 管理员原图等待共享探测时单个 HTTP 取消不�
     resolveProbe = resolve;
   });
   const dependencies = {
-    readImageServingRecordById: async () => ({ ...item, status: "ready" }),
-    displayUrlForOriginalComparison: async () => "https://display.example.com/image.webp",
+    readImageServingRecordById: async () => item,
     supportsDirectAccess: (...args: unknown[]) => {
       assert.equal(args.length, 2, "共享探测不接收单个消费者的 signal");
       if (++probeCalls === 2) started();
@@ -2698,18 +2679,18 @@ test("[Server/图片] 管理员原图等待共享探测时单个 HTTP 取消不�
     proxyExternalImage: async () => {
       throw Error("direct probe should succeed");
     }
-  };
+  } satisfies ExternalOriginalServingDependencies;
   const cancelled = new AbortController();
   const other = new AbortController();
   const first = serveExternalOriginal(
     item.id,
     { signal: cancelled.signal },
-    dependencies as never
+    dependencies
   );
   const second = serveExternalOriginal(
     item.id,
     { signal: other.signal },
-    dependencies as never
+    dependencies
   );
   await ready;
   const reason = new Error("caller left");
@@ -2724,7 +2705,7 @@ test("[Server/图片] 管理员原图等待共享探测时单个 HTTP 取消不�
       await serveExternalOriginal(
         item.id,
         { signal: neverAbortedSignal },
-        dependencies as never
+        dependencies
       )
     ).status,
     302

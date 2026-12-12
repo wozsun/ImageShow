@@ -6,11 +6,16 @@ import {
   type RefObject
 } from "react";
 import {
+  imageDraftChange,
+  reverseImageDraftChange,
+  type ImageDraftChangeDto,
+  type IngestionSessionPairDto,
   ingestionBatchHardLimit,
   ingestionStatusBatchMaxItems,
   type ImageDraftDto
 } from "@imageshow/shared/browser";
 import type { IngestionJob } from "./model/ingestion-job.js";
+import { classificationOverrideFor } from "./model/ingestion-attribute-policy.js";
 import { isApiClientError } from "../../../../lib/api/client.js";
 import type { IngestionQueueAction } from "./model/ingestion-queue-state.js";
 import { getIngestionStatuses, updateStoredIngestions } from "./ingestion-http-client.js";
@@ -52,6 +57,43 @@ async function updateStoredIngestionsWithResponseRetry(
   throw lastError;
 }
 
+function createDraftBatch(delay: number, send: (ids: string[]) => void) {
+  const ids = new Set<string>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const clear = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = null;
+    ids.clear();
+  };
+  const flush = () => {
+    const batch = [...ids];
+    clear();
+    if (batch.length) send(batch);
+  };
+  const restart = () => {
+    if (timer !== null) clearTimeout(timer);
+    timer = setTimeout(flush, delay);
+  };
+  return {
+    ids: ids as ReadonlySet<string>,
+    clear,
+    flush,
+    add(id: string, waitForSwitch = false) {
+      ids.add(id);
+      if (!waitForSwitch || timer !== null) restart();
+    },
+    start() {
+      if (ids.size && timer === null) restart();
+    },
+    refresh() {
+      if (timer !== null) restart();
+    },
+    remove(id: string) {
+      if (ids.delete(id) && !ids.size) clear();
+    }
+  };
+}
+
 export function useStoredIngestionDraftSync({
   jobsRef,
   dispatch,
@@ -74,9 +116,13 @@ export function useStoredIngestionDraftSync({
     async () => new Map()
   );
   const batchTailRef = useRef<Promise<void>>(Promise.resolve());
-  const scheduledIdsRef = useRef(new Set<string>());
-  const scheduledTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const scheduleRef = useRef<(id: string) => void>(() => undefined);
+  const focusedIdRef = useRef<string | null>(null);
+  const [{ edits, handoffs }] = useState(() => {
+    const send = (ids: string[]) => void flushBatchRef.current(ids);
+    // Automatic handoff writes must not wait for the user to change cards.
+    return { edits: createDraftBatch(5_000, send), handoffs: createDraftBatch(250, send) };
+  });
+  const scheduleRef = useRef<(id: string, source?: "edit" | "handoff") => void>(() => undefined);
   const ensureSnapshotRef = useRef<(job: IngestionJob) => void>(() => undefined);
   const duplicateDecisionRef = useRef<
     (
@@ -146,12 +192,25 @@ export function useStoredIngestionDraftSync({
       syncsRef.current.delete(id);
       const latest = jobsRef.current.find((job) => matchesDraftTarget(job, sync.target));
       if (mountedRef.current && latest) {
+        // A pending local draft masked SSE changes. Once the write is covered,
+        // take the matching projection so edits from other tabs become visible.
+        if (!authoritativeDraft && sync.patch) {
+          const item = serverRef.current.items.find((entry) =>
+            entry.session_id === sync.target.sessionId &&
+            entry.image_id.toLowerCase() === sync.target.imageId.toLowerCase() &&
+            entry.version >= Math.max(sync.target.expectedVersion, latest.serverVersion ?? 0)
+          );
+          if (item && item.status !== "completed") authoritativeDraft = ingestionJobFromServerItem(item).draft;
+        }
         dispatch({
           type: "patch",
           id,
           patch: {
             serverDraftPending: false,
-            ...(authoritativeDraft ? { draft: authoritativeDraft } : {})
+            ...(authoritativeDraft ? {
+              draft: authoritativeDraft,
+              classificationOverride: classificationOverrideFor(authoritativeDraft, latest.detectedClassification)
+            } : {})
           }
         });
       }
@@ -159,11 +218,27 @@ export function useStoredIngestionDraftSync({
     [dispatch, jobsRef]
   );
 
+  const readDraftStatuses = useCallback(async (targets: DraftSyncTarget[]) => {
+    const statuses: Awaited<ReturnType<typeof getIngestionStatuses>> = [];
+    for (let offset = 0; offset < targets.length; offset += ingestionStatusBatchMaxItems) {
+      const chunk = targets.slice(offset, offset + ingestionStatusBatchMaxItems);
+      const response = await getIngestionStatuses(
+        chunk.map(({ sessionId, imageId }) => ({ session_id: sessionId, image_id: imageId }))
+      );
+      observeCompletedIngestionsRef.current(completedIngestionObservations(response));
+      statuses.push(...response);
+    }
+    return statuses;
+  }, []);
+
   executeBatchRef.current = async (requestedIds: readonly string[]) => {
     const ids = [...new Set(requestedIds)];
     const outcomes = new Map(ids.map((id) => [id, true]));
     const failureMessages = new Set<string>();
-    for (const id of ids) scheduledIdsRef.current.delete(id);
+    for (const id of ids) {
+      edits.remove(id);
+      handoffs.remove(id);
+    }
 
     for (let chunkOffset = 0; chunkOffset < ids.length; chunkOffset += ingestionBatchHardLimit) {
       const chunkIds = ids.slice(
@@ -176,6 +251,7 @@ export function useStoredIngestionDraftSync({
           id: string;
           sync: PendingDraftSync;
           target: DraftSyncTarget;
+          metadata: Partial<ImageDraftDto>;
         }> = [];
         const frozenEntries: Array<{
           id: string;
@@ -229,33 +305,16 @@ export function useStoredIngestionDraftSync({
           }
           if (sync.awaitingRevision !== null && !sync.dirty) continue;
           const target = sync.target;
+          sync.unsentBase = undefined;
           sync.dirty = false;
           sync.retryable = false;
           sync.awaitingRevision = null;
           sync.awaitingConnectionGeneration = null;
-          entries.push({ id, sync, target });
+          entries.push({ id, sync, target, metadata: sync.patch ?? target.draft });
         }
         if (frozenEntries.length) {
           try {
-            const statuses: Awaited<ReturnType<typeof getIngestionStatuses>> = [];
-            for (
-              let offset = 0;
-              offset < frozenEntries.length;
-              offset += ingestionStatusBatchMaxItems
-            ) {
-              const statusChunk = frozenEntries.slice(
-                offset,
-                offset + ingestionStatusBatchMaxItems
-              );
-              const response = await getIngestionStatuses(
-                statusChunk.map((entry) => ({
-                  session_id: entry.target.sessionId,
-                  image_id: entry.target.imageId
-                }))
-              );
-              observeCompletedIngestionsRef.current(completedIngestionObservations(response));
-              statuses.push(...response);
-            }
+            const statuses = await readDraftStatuses(frozenEntries.map(({ target }) => target));
             for (const [index, { id, sync }] of frozenEntries.entries()) {
               if (syncsRef.current.get(id) !== sync) continue;
               const status = statuses[index];
@@ -282,11 +341,11 @@ export function useStoredIngestionDraftSync({
         if (!entries.length) break;
 
         const request = updateStoredIngestionsWithResponseRetry(
-          entries.map(({ target }) => ({
+          entries.map(({ target, metadata }) => ({
             session_id: target.sessionId,
             image_id: target.imageId,
             expected_version: target.expectedVersion,
-            metadata: target.draft
+            metadata
           })),
           () => serverRef.current.connectionGeneration
         );
@@ -335,10 +394,17 @@ export function useStoredIngestionDraftSync({
             continue;
           }
           const latest = jobsRef.current.find((job) => matchesDraftTarget(job, target));
+          if (sync.patch) {
+            // Only edits recorded after dispatch can need a second write. A
+            // remounted card or an SSE projection is not a new user edit.
+            const sent = { ...target.draft, ...entry.metadata };
+            const remaining = imageDraftChange(sent, { ...sent, ...sync.patch });
+            sync.patch = remaining?.after ?? {};
+            sync.dirty = !!remaining;
+          }
           sync.target = {
-            ...target,
-            expectedVersion: result.version,
-            draft: latest?.draft ?? sync.target.draft
+            ...sync.target,
+            expectedVersion: result.version
           };
           sync.awaitingRevision = result.last_semantic_revision;
           sync.awaitingConnectionGeneration = update.requestConnectionGeneration;
@@ -351,8 +417,8 @@ export function useStoredIngestionDraftSync({
               type: "patch",
               id,
               patch: {
-                serverVersion: result.version,
-                serverSemanticRevision: result.last_semantic_revision,
+                serverVersion: Math.max(latest.serverVersion ?? 0, result.version),
+                serverSemanticRevision: Math.max(latest.serverSemanticRevision ?? 0, result.last_semantic_revision),
                 serverDraftPending: true
               }
             });
@@ -361,25 +427,7 @@ export function useStoredIngestionDraftSync({
 
         if (versionConflicts.length) {
           try {
-            const statuses: Awaited<ReturnType<typeof getIngestionStatuses>> = [];
-            for (
-              let offset = 0;
-              offset < versionConflicts.length;
-              offset += ingestionStatusBatchMaxItems
-            ) {
-              const statusChunk = versionConflicts.slice(
-                offset,
-                offset + ingestionStatusBatchMaxItems
-              );
-              const response = await getIngestionStatuses(
-                statusChunk.map(({ target }) => ({
-                  session_id: target.sessionId,
-                  image_id: target.imageId
-                }))
-              );
-              observeCompletedIngestionsRef.current(completedIngestionObservations(response));
-              statuses.push(...response);
-            }
+            const statuses = await readDraftStatuses(versionConflicts.map(({ target }) => target));
             for (const [index, { id, sync }] of versionConflicts.entries()) {
               if (syncsRef.current.get(id) !== sync) continue;
               const status = statuses[index];
@@ -457,18 +505,18 @@ export function useStoredIngestionDraftSync({
 
   flushRef.current = async (id: string) => (await flushBatchRef.current([id])).get(id) ?? true;
 
-  const scheduleBatch = (id: string) => {
-    scheduledIdsRef.current.add(id);
-    if (scheduledTimerRef.current) clearTimeout(scheduledTimerRef.current);
-    scheduledTimerRef.current = setTimeout(() => {
-      scheduledTimerRef.current = null;
-      const ids = [...scheduledIdsRef.current];
-      scheduledIdsRef.current.clear();
-      void flushBatchRef.current(ids);
-    }, 250);
-  };
+  const focusDraftJob = useCallback((id: string | null) => {
+    const previous = focusedIdRef.current;
+    focusedIdRef.current = id;
+    if (id === null) {
+      edits.flush();
+    } else if (previous !== id) {
+      // Start once on leaving an edited card. Browsing alone never postpones a write.
+      edits.start();
+    }
+  }, [edits]);
 
-  scheduleRef.current = (id: string) => {
+  scheduleRef.current = (id, source = "handoff") => {
     const current = jobsRef.current.find((job) => job.id === id);
     const target = current ? draftSyncTarget(current) : null;
     if (!target) return;
@@ -499,7 +547,12 @@ export function useStoredIngestionDraftSync({
     sync.awaitingRevision = null;
     sync.awaitingConnectionGeneration = null;
     syncsRef.current.set(id, sync);
-    scheduleBatch(id);
+    if (source === "edit" && !handoffs.ids.has(id)) {
+      focusedIdRef.current ??= id;
+      edits.add(id, id === focusedIdRef.current);
+    } else {
+      handoffs.add(id);
+    }
     publishSyncStateRef.current();
   };
   ensureSnapshotRef.current = (job: IngestionJob) => {
@@ -516,20 +569,24 @@ export function useStoredIngestionDraftSync({
       awaitingConnectionGeneration: null
     };
     syncsRef.current.set(job.id, sync);
-    scheduleBatch(job.id);
+    handoffs.add(job.id);
     publishSyncStateRef.current();
   };
 
   useEffect(() => {
     mountedRef.current = true;
+    const flushHidden = () => {
+      if (document.hidden) focusDraftJob(null);
+    };
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", flushHidden);
     return () => {
       mountedRef.current = false;
-      if (scheduledTimerRef.current) clearTimeout(scheduledTimerRef.current);
-      scheduledTimerRef.current = null;
-      scheduledIdsRef.current.clear();
+      if (typeof document !== "undefined") document.removeEventListener("visibilitychange", flushHidden);
+      edits.clear();
+      handoffs.clear();
       void flushBatchRef.current([...syncsRef.current.keys()]);
     };
-  }, []);
+  }, [edits, focusDraftJob, handoffs]);
 
   // 本地 placeholder 上的编辑可能与 accept 响应交叉。canonical 接管后即补写
   // 草稿；在此之前 serverDraftPending 也会阻止 snapshot 覆盖它。
@@ -546,15 +603,7 @@ export function useStoredIngestionDraftSync({
             server.revision < sync.awaitingRevision)
         )
           continue;
-        syncsRef.current.delete(id);
-        const latest = jobsRef.current.find((job) => matchesDraftTarget(job, sync.target));
-        if (latest) {
-          dispatch({
-            type: "patch",
-            id,
-            patch: { serverDraftPending: false }
-          });
-        }
+        retireSync(id, sync);
         changed = true;
       }
     }
@@ -567,47 +616,135 @@ export function useStoredIngestionDraftSync({
     if (changed) publishSyncStateRef.current();
   });
 
+  const restorePendingDraft = useCallback((job: IngestionJob) => {
+    const sync = syncsRef.current.get(job.id);
+    if (!sync || !matchesDraftTarget(job, sync.target) || !draftSyncTarget(job)) return job;
+    const draft = sync.target.draft;
+    return {
+      ...job,
+      draft,
+      serverDraftPending: true,
+      classificationOverride: classificationOverrideFor(draft, job.detectedClassification)
+    };
+  }, []);
+
   const updateJobDraft = useCallback(
     (
       id: string,
       patch: Partial<ImageDraftDto>
     ) => {
       const current = jobsRef.current.find((job) => job.id === id);
-      dispatch({ type: "patch-draft", id, patch });
-      if (!current) return;
+      if (!current || !dispatch({ type: "patch-draft", id, patch })) return;
+      const base = draftSyncTarget(current);
+      const firstEdit = !current.serverDraftPending && !syncsRef.current.has(id);
       dispatch({ type: "patch", id, patch: { serverDraftPending: true } });
       publishSyncStateRef.current();
-      if (draftSyncTarget(current)) scheduleRef.current(id);
+      if (!base) {
+        edits.refresh();
+        return;
+      }
+      scheduleRef.current(id, "edit");
+      const sync = syncsRef.current.get(id);
+      if (!sync) return;
+      if (firstEdit) {
+        sync.unsentBase = { target: base, generation: serverRef.current.connectionGeneration };
+      }
+      if (sync.unsentBase) {
+        const change = imageDraftChange(sync.unsentBase.target.draft, sync.target.draft);
+        if (change) sync.patch = change.after;
+        else {
+          edits.remove(id);
+          retireSync(id, sync);
+          publishSyncStateRef.current();
+        }
+      } else if (sync.patch) {
+        const change = imageDraftChange(current.draft, sync.target.draft);
+        if (change) sync.patch = { ...sync.patch, ...change.after };
+      }
     },
-    [dispatch, jobsRef]
+    [dispatch, edits, jobsRef, retireSync]
   );
 
-  const flushPendingUpdates = useCallback(async () => {
-    if (scheduledTimerRef.current) clearTimeout(scheduledTimerRef.current);
-    scheduledTimerRef.current = null;
-    scheduledIdsRef.current.clear();
+  const reverseUnsentDraft = useCallback((
+    pair: IngestionSessionPairDto,
+    change: ImageDraftChangeDto,
+    canceled?: { version: number; generation: number }
+  ) => {
+    if (!canceled && !edits.ids.size) return null;
+    const job = jobsRef.current.find((item) => item.sessionId === pair.session_id &&
+      item.imageId?.toLowerCase() === pair.image_id.toLowerCase());
+    const current = job && draftSyncTarget(job);
+    if (!current || !job || serverRef.current.status !== "ready") return null;
+    const { id, expectedVersion: version } = current;
+    const generation = serverRef.current.connectionGeneration;
+    const sync = syncsRef.current.get(id);
+    const base = sync?.unsentBase;
+    if (sync) {
+      if (!base || !matchesDraftTarget(job, base.target) || base.generation !== generation ||
+        !edits.ids.has(id) ||
+        sync.running || sync.retryable || !sync.dirty || sync.awaitingRevision !== null) return null;
+    } else if (job.serverDraftPending || canceled?.version !== version || canceled.generation !== generation) {
+      return null;
+    }
+    const draft = reverseImageDraftChange(current.draft, change);
+    const reversed = imageDraftChange(current.draft, draft);
+    if (!reversed) return null;
+    updateJobDraft(id, reversed.after);
+    return { change: reversed, canceled: { version: base?.target.expectedVersion ?? version, generation } };
+  }, [edits, jobsRef, updateJobDraft]);
+
+  const flushPendingUpdates = useCallback(async (commitJobs?: readonly IngestionJob[]) => {
+    edits.clear();
+    handoffs.clear();
     const results = await flushBatchRef.current([...syncsRef.current.keys()]);
     if ([...results.values()].some((result) => !result)) {
       throw new Error("部分内容接入草稿未能同步，请刷新后重试");
     }
-  }, []);
+
+    // Keep the identities captured at click time. A later page's revision can
+    // retire an off-page sync without ever projecting its other fields here.
+    if (!commitJobs) return;
+    const pending = commitJobs.flatMap((job) => {
+      const target = job.serverDraftPending && draftSyncTarget(job);
+      return target ? [target] : [];
+    });
+    if (!pending.length) return;
+    try {
+      const statuses = await readDraftStatuses(pending);
+      for (const [index, target] of pending.entries()) {
+        const { id } = target;
+        const state = statuses[index];
+        const current = jobsRef.current.find((job) => job.id === id);
+        if (!current || current.attemptKey !== target.attemptKey || current.commitIntent) continue;
+        const sync = syncsRef.current.get(id);
+        if (!matchesDraftTarget(current, target) ||
+          state?.status !== "present" || state.item.commit ||
+          state.item.version !== current.serverVersion ||
+          state.session_id !== target.sessionId ||
+          state.image_id.toLowerCase() !== target.imageId.toLowerCase() ||
+          sync?.dirty || sync?.running || sync?.retryable) {
+          throw new Error("提交前任务已变化，请核对最新属性后重试");
+        }
+        const draft = ingestionJobFromServerItem(state.item).draft;
+        if (sync) retireSync(id, sync, draft);
+        else dispatch({
+          type: "patch",
+          id,
+          patch: { draft, classificationOverride: classificationOverrideFor(draft, current.detectedClassification) }
+        });
+      }
+    } catch (error) {
+      reportErrorRef.current(error instanceof Error ? error.message : String(error), false);
+      void serverRef.current.recoverAuthority().catch(() => undefined);
+      throw error;
+    }
+  }, [dispatch, edits, handoffs, jobsRef, readDraftStatuses, retireSync]);
 
   const retryPendingUpdates = useCallback(async () => {
     const entries = [...syncsRef.current].filter(([, sync]) => sync.retryable && !sync.running);
     if (!entries.length) return true;
     try {
-      const statuses: Awaited<ReturnType<typeof getIngestionStatuses>> = [];
-      for (let offset = 0; offset < entries.length; offset += ingestionStatusBatchMaxItems) {
-        const chunk = entries.slice(offset, offset + ingestionStatusBatchMaxItems);
-        const response = await getIngestionStatuses(
-          chunk.map(([, sync]) => ({
-            session_id: sync.target.sessionId,
-            image_id: sync.target.imageId
-          }))
-        );
-        observeCompletedIngestionsRef.current(completedIngestionObservations(response));
-        statuses.push(...response);
-      }
+      const statuses = await readDraftStatuses(entries.map(([, sync]) => sync.target));
       const retryIds: string[] = [];
       let terminalFailures = 0;
       for (const [index, [id, original]] of entries.entries()) {
@@ -661,7 +798,7 @@ export function useStoredIngestionDraftSync({
       publishSyncStateRef.current();
       return false;
     }
-  }, [retireSync]);
+  }, [readDraftStatuses, retireSync]);
 
   const updateDuplicateDecision = useCallback(
     (
@@ -819,17 +956,14 @@ export function useStoredIngestionDraftSync({
       });
       if (!pairKeys.has(pairKey)) continue;
       syncsRef.current.delete(id);
-      scheduledIdsRef.current.delete(id);
-    }
-    if (scheduledTimerRef.current && !scheduledIdsRef.current.size) {
-      clearTimeout(scheduledTimerRef.current);
-      scheduledTimerRef.current = null;
+      edits.remove(id);
+      handoffs.remove(id);
     }
     // The reducer may already have removed a serverDraftPending card even
     // when no debounce entry existed yet, so publish the latest retry state
     // after retiring an incarnation pair.
     publishSyncStateRef.current();
-  }, []);
+  }, [edits, handoffs]);
   const pairKeysForSession = useCallback(
     (sessionId: string) =>
       new Set(
@@ -849,6 +983,10 @@ export function useStoredIngestionDraftSync({
 
   return {
     updateJobDraft,
+    restorePendingDraft,
+    focusDraftJob,
+    refreshDraftTimer: edits.refresh,
+    reverseUnsentDraft,
     flushPendingUpdates,
     updateDuplicateDecision,
     scheduleJob,

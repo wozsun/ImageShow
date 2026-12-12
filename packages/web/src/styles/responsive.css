@@ -55,9 +55,6 @@
   .pressable:active {
     transform: none;
   }
-  .progressive-image-thumb {
-    transition: none;
-  }
   .progressive-image-full-frame.is-ready {
     opacity: 1;
     animation: none;

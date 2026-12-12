@@ -15,10 +15,11 @@ import { ImageDetailModal } from "../../../../components/image/ImageDetailModal.
 import { ImagePreviewModal } from "../../../../components/image/ImagePreviewModal.js";
 import { OverlayScrollbar } from "../../../../components/layout/OverlayScrollbar.js";
 import type { SelectOption } from "../../../../lib/ui/select-options.js";
-import type { PrepareImageAttributeClear } from "../../../../lib/image-draft.js";
+import { handleDraftHistoryKey } from "../../../../components/form/DraftHistoryButtons.js";
+import { useIngestionDraftHistory, type QueueDraftActions } from "./useIngestionDraftHistory.js";
 import { useTwoStepConfirmation } from "../../../../hooks/useTwoStepConfirmation.js";
 import { useIngestionDuplicateDetails } from "../queue/useIngestionDuplicateDetails.js";
-import type { FacetOptionDto, ImageDraftDto, AdminImageListItemDto } from "@imageshow/shared/browser";
+import type { FacetOptionDto, AdminImageListItemDto } from "@imageshow/shared/browser";
 import type { IngestionJob, IngestionAttributeDefaults } from "../queue/model/ingestion-job.js";
 
 import type { IngestionPreviewTarget } from "../queue/cards/DuplicateMatchPanel.js";
@@ -47,7 +48,7 @@ type IngestionWorkflowCloseOptions = Readonly<{
   skipCompletedCleanup?: boolean;
 }>;
 
-type IngestionWorkflowWindowProps = {
+type IngestionWorkflowWindowProps = QueueDraftActions & {
   mode: "upload" | "import";
   busy: boolean;
   queue: IngestionQueueController;
@@ -63,13 +64,12 @@ type IngestionWorkflowWindowProps = {
   onClearImportParseErrors: () => void;
   storageName: (slug: string) => string;
   onAddFiles: (files: FileList | null) => void;
-  onPatchJob: (job: IngestionJob, patch: Partial<ImageDraftDto>) => void;
+  onFocusJob?: (id: string) => void;
+  onDraftInput?: () => void;
   onCancelJob: (job: IngestionJob) => void;
   onRetryJob: (job: IngestionJob) => void;
   onRemoveJob: (job: IngestionJob) => void;
   onConfirmDuplicateJob: (job: IngestionJob) => void;
-  onApplyDefaults: () => void;
-  onPrepareAttributeClear: PrepareImageAttributeClear;
   onCleanupAction: (action: IngestionCleanupActionId) => void;
   onArmCleanupAction: (
     action: IngestionCleanupActionId,
@@ -210,6 +210,8 @@ export function IngestionWorkflowWindow({
   onClearImportParseErrors,
   storageName,
   onAddFiles,
+  onFocusJob,
+  onDraftInput,
   onPatchJob,
   onCancelJob,
   onRetryJob,
@@ -299,6 +301,12 @@ export function IngestionWorkflowWindow({
   } = queue.summary;
   const [committingCount, setCommittingCount] = useState<number | null>(null);
   const committingRef = useRef(false);
+  const history = useIngestionDraftHistory(queue, busy || retryBusy || committingCount !== null, {
+    defaults,
+    onPatchJob,
+    onApplyDefaults,
+    onPrepareAttributeClear
+  });
   const submitCount = committingCount ?? readyCount;
   const waitingJobs = stageWaitingJobs + commitQueuedJobs + finalizedJobs;
   const clearDangerous = queue.summary.unfinishedCount > 0;
@@ -366,9 +374,10 @@ export function IngestionWorkflowWindow({
       card: HTMLElement,
       target: HTMLElement
     ) => {
+      onFocusJob?.(job.id);
       focusedJobElementRef.current = ingestionJobElementOwner(job, card, target);
     },
-    []
+    [onFocusJob]
   );
   const openJobPreview = useCallback((target: IngestionPreviewTarget) => {
     previewReturnFocusRef.current = target.opener ?? null;
@@ -581,8 +590,21 @@ export function IngestionWorkflowWindow({
     >
       {({ requestClose }) => (
         <>
-          <section className="ingestion-window image-workflow-window" tabIndex={-1}>
+          <section
+            className="ingestion-window image-workflow-window"
+            tabIndex={-1}
+            onKeyDown={(event) => handleDraftHistoryKey(event, history.controls)}
+            onInputCapture={(event) => {
+              if (event.target instanceof HTMLElement && event.target.closest(".image-fields")
+                && !event.target.closest(".image-fields-tags")) {
+                if (event.target.closest("[data-ingestion-job-id]")) onDraftInput?.();
+                history.setEditing(true);
+              }
+            }}
+            onBlurCapture={() => history.setEditing(false)}
+          >
             <IngestionWorkflowHeader
+              history={history.controls}
               mode={mode}
               modeTitle={modeTitle}
               emptySubtitle={emptySubtitle}
@@ -621,16 +643,17 @@ export function IngestionWorkflowWindow({
               themes={themes}
               tags={tags}
               authors={authors}
-              applyDisabled={queue.summary.unfinishedCount === 0}
-              onApply={onApplyDefaults}
-              onPrepareClear={onPrepareAttributeClear}
+              applyDisabled={queue.summary.unfinishedCount === 0 || history.moving}
+              onApply={history.apply}
+              onPrepareClear={history.prepareClear}
               clearScope={confirmationScope}
               clearScopeLabel={mode === "upload" ? "当前上传队列" : "当前导入队列"}
             />
             <IngestionWorkflowQueueBody
               listRef={listRef}
               mode={mode}
-              busy={busy}
+              busy={busy || history.moving || history.recording}
+              historyNotice={history.notice}
               queue={queue}
               duplicateDetails={duplicateDetails}
               importParseErrors={importParseErrors}
@@ -639,7 +662,7 @@ export function IngestionWorkflowWindow({
               vocabulary={{ themes, tags, authors }}
               jobActions={{
                 isRetryPending,
-                onPatch: onPatchJob,
+                onPatch: history.patch,
                 onCancel: onCancelJob,
                 onRetry: onRetryJob,
                 onRemove: onRemoveJob,
@@ -699,9 +722,9 @@ export function IngestionWorkflowWindow({
                 count: submitCount,
                 retryAll: canRetryAll || retryingAll,
                 pending:
-                  busy || retryBusy || committingCount !== null || queue.server.status !== "ready",
+                  busy || history.moving || retryBusy || committingCount !== null || queue.server.status !== "ready",
                 onClick: () => {
-                  if (busy || retryBusy || committingRef.current || queue.server.status !== "ready")
+                  if (busy || history.moving || retryBusy || committingRef.current || queue.server.status !== "ready")
                     return;
                   if (canRetryAll) {
                     void onRetryAll();

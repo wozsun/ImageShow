@@ -55,11 +55,6 @@ export async function mapWithWorkerPool<T, Result>(
   return results;
 }
 
-type DynamicConcurrencyHooks = {
-  onQueued?: () => void;
-  onStarted?: () => void;
-};
-
 export class DynamicConcurrencyLimiter {
   private readonly weighted: DynamicWeightedLimiter;
 
@@ -72,10 +67,9 @@ export class DynamicConcurrencyLimiter {
 
   run<Result>(
     signal: AbortSignal,
-    work: () => Promise<Result>,
-    hooks: DynamicConcurrencyHooks = {}
+    work: () => Promise<Result>
   ): Promise<Result> {
-    return this.weighted.run(1, signal, work, hooks);
+    return this.weighted.run(1, signal, work);
   }
 
   refresh() {
@@ -117,17 +111,11 @@ export class DynamicWeightedLimiter {
   async run<Result>(
     requestedWeight: number,
     signal: AbortSignal,
-    work: () => Promise<Result>,
-    hooks: DynamicConcurrencyHooks = {}
+    work: () => Promise<Result>
   ): Promise<Result> {
-    const acquiredWeight = await this.acquire(
-      requestedWeight,
-      signal,
-      hooks.onQueued
-    );
+    const acquiredWeight = await this.acquire(requestedWeight, signal);
     try {
       if (signal.aborted) throw this.cancellationError(signal);
-      hooks.onStarted?.();
       return await work();
     } finally {
       this.activeWeight -= acquiredWeight;
@@ -154,8 +142,7 @@ export class DynamicWeightedLimiter {
 
   private acquire(
     requestedWeight: number,
-    signal: AbortSignal,
-    onQueued?: () => void
+    signal: AbortSignal
   ): Promise<number> {
     if (signal.aborted) throw this.cancellationError(signal);
     const weight = this.normalizedWeight(requestedWeight);
@@ -164,7 +151,6 @@ export class DynamicWeightedLimiter {
       return Promise.resolve(weight);
     }
 
-    onQueued?.();
     return new Promise<number>((resolve, reject) => {
       let settled = false;
       const entry: DynamicWeightedQueueEntry = {

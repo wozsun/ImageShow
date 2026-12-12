@@ -1,5 +1,4 @@
 import {
-  normalizeTagExpression,
   parseGalleryTagFilter,
   parseTagFilter,
   TagFilterError,
@@ -39,8 +38,9 @@ export async function resolveGalleryStatsPlan(
   const values =
     query.tag === undefined ? [] : typeof query.tag === "string" ? [query.tag] : query.tag;
   let groups: ReturnType<typeof parseTagFilter>[];
+  let combined: TagExpression;
   try {
-    parseGalleryTagFilter(values);
+    combined = parseGalleryTagFilter(values).expression;
     groups = values.map((value) => parseTagFilter([value]));
   } catch (error) {
     if (!(error instanceof TagFilterError)) throw error;
@@ -70,9 +70,7 @@ export async function resolveGalleryStatsPlan(
       author: base.author,
       tag
     });
-  const plan = withTags(
-    normalizeTagExpression(expressions.flatMap((expression) => expression?.anyOf ?? []))
-  );
+  const plan = withTags(combined);
   const groupPlans = expressions.map(withTags);
   const candidates = scope === undefined ? base : groupPlans[scope - 1]!;
   const tagCounts: GalleryTagCountPlans = {

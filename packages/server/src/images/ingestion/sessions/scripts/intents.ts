@@ -1,17 +1,6 @@
 import { projectionLua } from "./projection.ts";
 
-export const createUploadIntentScript = `${projectionLua}
-local intent_key = KEYS[1]
-local canonical_key = KEYS[2]
-local owner_key = KEYS[3]
-local display_key = KEYS[4]
-local metadata_key = KEYS[5]
-local runnable_key = KEYS[6]
-local expires_key = KEYS[7]
-local template = cjson.decode(ARGV[1])
-local ttl_seconds = tonumber(ARGV[2])
-local now = tonumber(ARGV[3])
-
+const uploadIntentLua = `${projectionLua}
 local function encode_intent(intent)
   local empty_tags = intent.metadata
     and intent.metadata.tags
@@ -22,6 +11,19 @@ local function encode_intent(intent)
   end
   return serialized
 end
+`;
+
+export const createUploadIntentScript = `${uploadIntentLua}
+local intent_key = KEYS[1]
+local canonical_key = KEYS[2]
+local owner_key = KEYS[3]
+local display_key = KEYS[4]
+local metadata_key = KEYS[5]
+local runnable_key = KEYS[6]
+local expires_key = KEYS[7]
+local template = cjson.decode(ARGV[1])
+local ttl_seconds = tonumber(ARGV[2])
+local now = tonumber(ARGV[3])
 
 if not valid_integer(now, 0)
   or not valid_integer(ttl_seconds, 1)
@@ -108,7 +110,7 @@ redis.call('EXPIRE', intent_key, ttl_seconds)
 return { 0, serialized }
 `;
 
-export const mutateUploadIntentScript = `${projectionLua}
+export const mutateUploadIntentScript = `${uploadIntentLua}
 local action = ARGV[1]
 local expected_session_id = ARGV[2]
 local expected_image_id = ARGV[3]
@@ -118,17 +120,6 @@ local now = tonumber(ARGV[6])
 local ttl_seconds = tonumber(ARGV[7])
 local stale_ms = tonumber(ARGV[8])
 local intent_key = KEYS[1]
-
-local function encode_intent(intent)
-  local empty_tags = intent.metadata
-    and intent.metadata.tags
-    and next(intent.metadata.tags) == nil
-  local serialized = cjson.encode(intent)
-  if empty_tags then
-    serialized = string.gsub(serialized, '"tags":{}', '"tags":[]')
-  end
-  return serialized
-end
 
 if not valid_integer(now, 0)
   or not valid_integer(ttl_seconds, 1)
@@ -171,7 +162,7 @@ if action == 'claim' then
   return { 1, serialized }
 end
 
-if current.execution_token ~= token or token == '' then return { -4 } end
+if current.execution_token ~= token then return { -4 } end
 if action == 'heartbeat' then
   current.claim_heartbeat_at = math.max(
     current.claim_heartbeat_at, now

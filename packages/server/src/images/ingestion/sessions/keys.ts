@@ -11,6 +11,10 @@ export const ingestionQueueMetadataKeyRoot = `${ingestionRuntimePrefix}:metadata
 export const ingestionRunnableKey = `${ingestionRuntimePrefix}:runnable`;
 export const ingestionExpiresKey = `${ingestionRuntimePrefix}:expires`;
 
+export function ingestionDraftHistoryKey(owner: string, sessionId: string, queue: IngestionQueueType) {
+  return `${ingestionRuntimePrefix}:history:${ingestionOwnerKey(owner)}:${ingestionOwnerKey(sessionId)}:${queue}`;
+}
+
 export function ingestionUploadIntentKey(owner: string, sessionId: string) {
   return `${ingestionRuntimePrefix}:upload-intent:${ingestionOwnerKey(owner)}:${sessionId}`;
 }

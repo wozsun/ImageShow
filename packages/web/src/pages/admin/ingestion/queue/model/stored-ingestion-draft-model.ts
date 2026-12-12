@@ -15,6 +15,9 @@ export type DraftSyncTarget = Readonly<{
 }>;
 
 export type PendingDraftSync = {
+  // A handoff without a known canonical baseline still writes the complete draft.
+  patch?: Partial<ImageDraftDto>;
+  unsentBase?: { target: DraftSyncTarget; generation: number };
   running: Promise<boolean> | null;
   dirty: boolean;
   retryable: boolean;

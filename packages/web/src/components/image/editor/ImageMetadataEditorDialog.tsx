@@ -5,8 +5,7 @@ import {
   type Brightness,
   type Device,
   type FacetOptionDto,
-  type EditableImageSnapshotDto,
-  type ImageDraftDto
+  type EditableImageSnapshotDto
 } from "@imageshow/shared/browser";
 import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
 import { AdminIcon } from "../../icon/AdminIcon.js";
@@ -14,6 +13,7 @@ import { AsyncActionButton } from "../../actions/AsyncActionButton.js";
 import { ConfirmDialog } from "../../dialog/ConfirmDialog.js";
 import { TwoStepConfirmButton } from "../../actions/TwoStepConfirmButton.js";
 import { DialogFrame } from "../../dialog/DialogFrame.js";
+import { DraftHistoryButtons, handleDraftHistoryKey } from "../../form/DraftHistoryButtons.js";
 import { WorkflowDefaultFields } from "../../form/WorkflowDefaultFields.js";
 import { WorkflowCollapsePanel } from "../../layout/WorkflowCollapsePanel.js";
 import { ImagePreviewModal } from "../ImagePreviewModal.js";
@@ -34,13 +34,8 @@ import {
   type PrepareImageAttributeClear
 } from "../../../lib/image-draft.js";
 import { useImageMetadataOperations } from "./useImageMetadataOperations.js";
-import {
-  changedMetadataUpdate,
-  createImageMetadataSession,
-  fieldsChangedFor,
-  reconcileImageMetadataSession,
-  restoreImageMetadataDrafts
-} from "./image-metadata-session.js";
+import { useImageMetadataDrafts } from "./useImageMetadataDrafts.js";
+import { changedMetadataUpdate, fieldsChangedFor } from "./image-metadata-session.js";
 import { ImageMetadataEditorCard } from "./ImageMetadataEditorCard.js";
 import { useImageEditorTrashAction } from "./useImageEditorTrashAction.js";
 import type {
@@ -127,9 +122,10 @@ export function ImageMetadataEditorDialog({
   // 父级刷新可能清空选择或因筛选移除图片；弹窗独立持有固定会话 ID、活动成员、
   // PostgreSQL 权威基线和草稿，保存留窗期间不再从父列表重建状态。
   const [sessionItemIds] = useState(() => items.map((item) => item.id));
-  const [session, setSession] = useState(() => createImageMetadataSession(items));
+  const drafts = useImageMetadataDrafts(items);
+  const { session } = drafts;
   const trashAction = useImageEditorTrashAction({
-    setSession,
+    onPrune: drafts.prune,
     onTrashCommitted: (ids) => onTrashCommitted?.(ids),
     publicImageMembershipHandled
   });
@@ -163,19 +159,12 @@ export function ImageMetadataEditorDialog({
   const paginationAvailable = totalPages > 1;
   const visibleItems = activeItems.slice((page - 1) * pageSize, page * pageSize);
   useEffect(() => setPage((current) => Math.min(current, totalPages)), [totalPages]);
-  const patchDraft = (id: string, patch: Partial<ImageDraftDto>) =>
-    setSession((current) => ({
-      ...current,
-      drafts: {
-        ...current.drafts,
-        [id]: { ...current.drafts[id], ...patch }
-      }
-    }));
-  const remove = (id: string) =>
-    setSession((current) => ({
-      ...current,
-      activeIds: current.activeIds.filter((candidate) => candidate !== id)
-    }));
+  const historyEnabled = !readOnly && !busy && !pendingReconciliation;
+  const history = {
+    ...drafts.history,
+    canUndo: historyEnabled && drafts.history.canUndo,
+    canRedo: historyEnabled && drafts.history.canRedo
+  };
 
   const changedByItem = new Map(
     activeItems.map((item) => [
@@ -227,17 +216,9 @@ export function ImageMetadataEditorDialog({
       return [changedMetadataUpdate(item, session.drafts[item.id], changed)];
     });
     if (!changedItems.length && !pendingReconciliation) return false;
+    if (!pendingReconciliation) drafts.markSubmitted();
     const outcome = await save(changedItems, session.activeIds);
-    const authoritativeItems = outcome?.authoritativeItems;
-    if (authoritativeItems) {
-      setSession((current) =>
-        reconcileImageMetadataSession(
-          current,
-          outcome.attempt,
-          authoritativeItems
-        )
-      );
-    }
+    if (outcome?.authoritativeItems) drafts.confirm(outcome);
     return Boolean(
       outcome &&
       (outcome.report.snapshotFailed ||
@@ -254,18 +235,10 @@ export function ImageMetadataEditorDialog({
         setRestoreError("权威数据读取失败，未保存草稿已保留，请稍后重试。");
         return false;
       }
-      setSession((current) =>
-        restoreImageMetadataDrafts(
-          reconcileImageMetadataSession(
-            current,
-            outcome.attempt,
-            authoritativeItems
-          )
-        )
-      );
+      drafts.restore(outcome);
       return true;
     }
-    setSession((current) => restoreImageMetadataDrafts(current));
+    drafts.restore();
     return true;
   };
   const trashActiveImages = async (requestClose: () => void) => {
@@ -292,15 +265,7 @@ export function ImageMetadataEditorDialog({
       count: ids.size,
       apply: async () => {
         const patch = imageAttributeClearPatch(field);
-        setSession((current) => ({
-          ...current,
-          drafts: Object.fromEntries(
-            Object.entries(current.drafts).map(([id, draft]) => [
-              id,
-              ids.has(id) && current.activeIds.includes(id) ? { ...draft, ...patch } : draft
-            ])
-          )
-        }));
+        drafts.applyToAll((draft) => ({ ...draft, ...patch }), ids);
       }
     };
   };
@@ -321,6 +286,8 @@ export function ImageMetadataEditorDialog({
           <form
             className={`image-editor-modal image-workflow-window${singleItem ? " is-single" : ""}${readOnly ? " is-delete" : ""}`}
             tabIndex={-1}
+            onBlurCapture={drafts.endTyping}
+            onKeyDown={(event) => handleDraftHistoryKey(event, history)}
             onSubmit={async (event) => {
               event.preventDefault();
               if (busy || readOnly) return;
@@ -333,11 +300,13 @@ export function ImageMetadataEditorDialog({
                 <p title={singleItem ? modalSubtitle : undefined}>{modalSubtitle}</p>
               </div>
               <div className="image-editor-header-actions">
+                {!readOnly && <DraftHistoryButtons history={history} />}
                 {!readOnly && (
                   <button
                     ref={restoreTriggerRef}
                     className="image-editor-restore-button"
                     type="button"
+                      aria-label="复原"
                     title="撤销所有未保存修改"
                     disabled={busy || !restoreAvailable}
                     onClick={() => {
@@ -346,7 +315,7 @@ export function ImageMetadataEditorDialog({
                     }}
                   >
                     <AdminIcon name="history-line" />
-                    复原
+                      <span>复原</span>
                   </button>
                 )}
                 <button
@@ -409,17 +378,7 @@ export function ImageMetadataEditorDialog({
                   clearScope={sessionItemIds.join(",")}
                   clearScopeLabel="本次批量编辑"
                   onPrepareClear={prepareAttributeClear}
-                  onApply={() =>
-                    setSession((current) => ({
-                      ...current,
-                      drafts: Object.fromEntries(
-                        Object.entries(current.drafts).map(([id, draft]) => {
-                          if (!current.activeIds.includes(id)) return [id, draft];
-                          return [id, mergeCommonImageAttributes(draft, common)];
-                        })
-                      )
-                    }))
-                  }
+                  onApply={() => drafts.applyToAll((draft) => mergeCommonImageAttributes(draft, common))}
                 />
               </WorkflowCollapsePanel>
             )}
@@ -443,10 +402,10 @@ export function ImageMetadataEditorDialog({
                   themes={themes}
                   allTags={allTags}
                   authors={authors}
-                  onPatch={(patch) => patchDraft(item.id, patch)}
+                  onPatch={(patch) => drafts.patchDraft(item.id, patch)}
                   onRemove={() => {
                     if (activeItems.length === 1) requestClose();
-                    else remove(item.id);
+                    else drafts.remove(item.id);
                   }}
                   onPreview={(opener) => {
                     previewReturnFocusRef.current = opener;

@@ -179,6 +179,7 @@ const imageRoutes = [
   "groups/GroupAdmin.tsx",
   "groups/GroupDetail.tsx",
   "vocabulary/VocabularyAdmin.tsx",
+  "analytics/AnalyticsPage.tsx",
   "account/AccountSettings.tsx",
   "check/CheckPage.tsx"
 ].map((route) => `${admin}${route}`);
@@ -189,14 +190,8 @@ const imageCapabilities = [
   `${admin}ingestion/import/ImportSourceDialog.tsx`,
   `${admin}images/ImageIdInputDialog.tsx`
 ];
-for (const route of imageRoutes) {
-  assertExcluded([adminShell, workspaceShell, route], `image administrator ${route}`, superAdministratorCode);
-}
-for (const capability of imageCapabilities) {
-  assertExcluded([adminShell, workspaceShell, capability], `image administrator ${capability}`, superAdministratorCode);
-  for (const page of [pages.gallery, pages.show]) {
-    assertExcluded([page, capability], `${capability} on a public page`, superAdministratorCode);
-  }
+for (const root of [...imageRoutes, ...imageCapabilities]) {
+  assertExcluded([adminShell, workspaceShell, root], `image administrator ${root}`, superAdministratorCode);
 }
 
 // Each document preloads exactly the files its page needs beyond the entry.

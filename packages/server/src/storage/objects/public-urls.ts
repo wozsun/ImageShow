@@ -1,5 +1,4 @@
 import { imageVariantUrl, type ImageVariant } from "@imageshow/shared/browser";
-import { imageResourceBaseUrl } from "../../config/site-host.ts";
 import { getRuntimeConfig } from "../../config/runtime-config-store.ts";
 import { assertLocalPublicUrlDomain, type StorageConfig } from "../backends/config.ts";
 import { publishedStorageBackends } from "../backends/registry.ts";
@@ -28,7 +27,8 @@ export function publicImageBaseUrl(config: StorageConfig) {
     const root = (config.s3.root_path ?? "").replace(/^\/+|\/+$/g, "");
     return `${config.s3.public_base_url.replace(/\/+$/, "")}${root ? `/${encodeKeyPath(root)}` : ""}`;
   }
-  return imageResourceBaseUrl();
+  // Same-origin paths follow the request Host without storing it in shared DTOs.
+  return "/images";
 }
 
 /**
