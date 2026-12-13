@@ -1810,6 +1810,66 @@ test("[Web/后台表单] 日志等级保存隔离旧读取，跨文件缓存采�
   assert.equal(select("日志写入等级").hasAttribute("disabled"), false);
   assert.equal(h.pending.length, 5, "失败提交不发起刷新");
 });
+
+test("[Web/后台表单] 跨页移除指定标签只提交命中的图片并保留同批编辑", async (t) => {
+  const h = await createConfigStreamHarness(t);
+  h.window.scrollTo = () => {};
+  t.after(installProperties(HTMLElement.prototype, { clientLeft: 0, clientTop: 0 }));
+  const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+  const { MemoryRouter } = await import("react-router");
+  const { AuthSessionProvider } = await import("../../../packages/web/src/hooks/useAuthSession.tsx");
+  const { ImageMetadataEditorDialog } =
+    await import("../../../packages/web/src/components/image/editor/ImageMetadataEditorDialog.tsx");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  t.after(() => client.clear());
+  client.setQueryData(queryKeys.me, {
+    authenticated: true, username: "reviewer", role: "image", permissions: []
+  });
+  client.setQueryData(queryKeys.storageOptions, { backends: [] });
+  const items = [
+    editableImage("00000000-0000-7000-8000-000000000641", { tags: ["remove", "keep"] }),
+    editableImage("00000000-0000-7000-8000-000000000642", { tags: ["keep"] }),
+    editableImage("00000000-0000-7000-8000-000000000643", { tags: ["remove"] })
+  ];
+  const { createElement } = h.React;
+  await h.render(createElement(QueryClientProvider, { client },
+    createElement(MemoryRouter, { initialEntries: ["/admin/images"] },
+      createElement(AuthSessionProvider, null,
+        createElement(ImageMetadataEditorDialog, {
+          items, pageSize: 2, themes: [], allTags: [], authors: [], onClose: () => {}
+        })
+      )
+    )
+  ));
+  const click = async (element: HTMLElement) => h.React.act(async () => element.click());
+  await h.React.act(async () =>
+    inputText(h.window, h.document.querySelector<HTMLInputElement>('input[placeholder="标题"]')!, "edited")
+  );
+  await click(h.document.querySelector<HTMLButtonElement>('[aria-label="更多批量属性操作"]')!);
+  await click([...h.document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+    .find((entry) => entry.textContent === "移除指定标签")!);
+  const dialog = h.document.querySelector<HTMLElement>('[role="dialog"][aria-label="移除指定标签"]')!;
+  const label = [...dialog.querySelectorAll("label")].find((row) => row.textContent?.includes("remove"))!;
+  const checkbox = label.querySelector("input")!;
+  checkbox.checked = true;
+  await click(checkbox);
+  await click(dialog.querySelector<HTMLButtonElement>("button.danger-button")!);
+  assert.equal(h.pending.length, 0);
+  // 确认移除后立即保存，也必须包含本次标签变更。
+  await h.React.act(async () =>
+    dispatchDomEvent(h.window, h.document.querySelector("form")!, "submit")
+  );
+  assert.equal(h.pending.length, 1);
+  assert.equal(h.pending[0].path, "/api/admin/images/update");
+  assert.deepEqual(JSON.parse(String(h.pending[0].body)), {
+    items: [{ id: items[0].id, title: "edited", tags: ["keep"] }, { id: items[2].id, tags: [] }]
+  });
+  await h.respond(0, imageUpdateResponse([items[0].id, items[2].id]));
+  await h.respond(1, { items: [
+    { ...items[0], title: "edited", tags: ["keep"] }, items[1], { ...items[2], tags: [] }
+  ] });
+});
+
 test("[Web/后台表单] 权威保存完成后列表读取挂起不锁住编辑器，刷新错误仍归列表查询", async (t) => {
   const h = await createConfigStreamHarness(t);
   h.window.scrollTo = () => {};

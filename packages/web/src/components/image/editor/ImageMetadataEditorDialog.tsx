@@ -37,6 +37,7 @@ import { useImageMetadataOperations } from "./useImageMetadataOperations.js";
 import { useImageMetadataDrafts } from "./useImageMetadataDrafts.js";
 import { changedMetadataUpdate, fieldsChangedFor } from "./image-metadata-session.js";
 import { ImageMetadataEditorCard } from "./ImageMetadataEditorCard.js";
+import { ImageTagRemovalDialog } from "./ImageTagRemovalDialog.js";
 import { useImageEditorTrashAction } from "./useImageEditorTrashAction.js";
 import type {
   ImageEditorIntent,
@@ -117,6 +118,7 @@ export function ImageMetadataEditorDialog({
   const listRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const restoreTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const tagRemovalTriggerRef = useRef<HTMLButtonElement | null>(null);
   const migrateTriggerRef = useRef<HTMLButtonElement | null>(null);
   const previewReturnFocusRef = useRef<HTMLElement | null>(null);
   // 父级刷新可能清空选择或因筛选移除图片；弹窗独立持有固定会话 ID、活动成员、
@@ -147,6 +149,7 @@ export function ImageMetadataEditorDialog({
 
   const [common, setCommon] = useState(emptyCommonAttributes);
   const [commonExpanded, setCommonExpanded] = useState(false);
+  const [removingTags, setRemovingTags] = useState(false);
   const [restoreConfirmation, setRestoreConfirmation] = useState(false);
   const [restoreError, setRestoreError] = useState("");
   const [migrating, setMigrating] = useState(false);
@@ -276,6 +279,7 @@ export function ImageMetadataEditorDialog({
       busy={busy}
       paused={Boolean((canMigrateStorage && migrating)
         || preview
+        || removingTags
         || restoreConfirmation)}
       initialFocusRef={closeButtonRef}
       returnFocusRef={returnFocusRef}
@@ -375,11 +379,34 @@ export function ImageMetadataEditorDialog({
                   }}
                   changed={commonChanged}
                   applyDisabled={busy || !activeItems.length}
+                  additionalAction={{
+                    id: "remove-tags",
+                    label: "移除指定标签",
+                    onSelect: (opener) => {
+                      tagRemovalTriggerRef.current = opener;
+                      setRemovingTags(true);
+                    }
+                  }}
                   clearScope={sessionItemIds.join(",")}
                   clearScopeLabel="本次批量编辑"
                   onPrepareClear={prepareAttributeClear}
                   onApply={() => drafts.applyToAll((draft) => mergeCommonImageAttributes(draft, common))}
                 />
+                {removingTags && (
+                  <ImageTagRemovalDialog
+                    session={session}
+                    allTags={allTags}
+                    returnFocusRef={tagRemovalTriggerRef}
+                    onClose={() => setRemovingTags(false)}
+                    onRemove={(slugs, ids) => {
+                      drafts.applyToAll((draft) => ({
+                        ...draft,
+                        tags: draft.tags.filter((slug) => !slugs.has(slug))
+                      }), ids);
+                      setRemovingTags(false);
+                    }}
+                  />
+                )}
               </WorkflowCollapsePanel>
             )}
             <div className="modal-scroll-list image-workflow-list image-editor-list" ref={listRef}>

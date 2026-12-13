@@ -13,27 +13,7 @@
   --admin-shadow-preview: light-dark(rgba(0, 0, 0, 0.4), rgba(0, 0, 0, 0.64));
 }
 
-.draft-history {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.draft-history button.icon {
-  flex-basis: 38px;
-  width: 38px;
-  min-height: 38px;
-}
-.draft-history-redo > .app-icon {
-  transform: scaleX(-1);
-}
-@media (max-width: 760px) {
-  .draft-history button.icon {
-    flex-basis: 44px;
-    width: 44px;
-    min-height: 44px;
-  }
-}
-
+.draft-history,
 .workflow-collapse-toggle {
   display: none;
 }
@@ -254,6 +234,23 @@
 }
 
 @media (max-width: 760px) {
+  .draft-history {
+    display: flex;
+    flex: 0 0 auto;
+  }
+  .draft-history button.icon {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: var(--admin-radius-control) 0 0 var(--admin-radius-control);
+  }
+  .draft-history button.icon + button.icon {
+    border-left: 0;
+    border-radius: 0 var(--admin-radius-control) var(--admin-radius-control) 0;
+  }
+  .draft-history-redo > .app-icon {
+    transform: scaleX(-1);
+  }
   .image-workflow-list {
     min-height: 0;
     padding: 10px;

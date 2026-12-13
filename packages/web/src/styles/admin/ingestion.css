@@ -190,7 +190,7 @@
 .ingestion-cleanup-menu > button {
   color: var(--admin-color-danger-text);
 }
-@container image-workflow (max-width: 1080px) {
+@container image-workflow (max-width: 980px) {
   .ingestion-head-actions {
     display: grid;
     justify-items: end;
@@ -494,12 +494,16 @@ button.ingestion-empty-state.upload-dropzone:not(:disabled):hover,
     grid-template-rows: auto auto minmax(0, 1fr) auto;
   }
   .ingestion-window > header.ingestion-window-header {
+    --ingestion-picker-width: 120px;
     min-height: 0;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto auto;
     grid-template-rows: auto auto;
     align-items: center;
-    gap: 8px 4px;
+    gap: 8px;
+  }
+  .ingestion-window > header.ingestion-window-header:has(.ingestion-source-picker) {
+    --ingestion-picker-width: 140px;
   }
   .ingestion-head-copy,
   .ingestion-head-actions,
@@ -513,14 +517,17 @@ button.ingestion-empty-state.upload-dropzone:not(:disabled):hover,
     overflow: hidden;
     white-space: nowrap;
   }
-  .ingestion-window-header p {
-    grid-column: 1 / 3;
+  /* 第二行按来源控件自身宽度留位，避免撑开首行清理与关闭按钮的间距。 */
+  .ingestion-window > header.ingestion-window-header p {
+    grid-column: 1 / -1;
     grid-row: 2;
+    margin: 0 calc(var(--ingestion-picker-width) + 8px) 0 0;
     min-width: 0;
-    height: 40px;
-    max-height: 40px;
-    overflow: hidden;
+    /* 任务统计分两段，窄屏或多位计数换行时仍须显示第二段。 */
+    height: auto;
+    min-height: 40px;
     line-height: 20px;
+    text-wrap: balance;
   }
   .ingestion-task-summary {
     display: block;
@@ -542,10 +549,10 @@ button.ingestion-empty-state.upload-dropzone:not(:disabled):hover,
   }
   .ingestion-primary-actions .upload-picker,
   .ingestion-primary-actions .ingestion-source-picker {
-    grid-column: 3 / 5;
+    grid-column: 1 / -1;
     grid-row: 2;
-    width: auto;
-    min-width: 108px;
+    justify-self: end;
+    width: var(--ingestion-picker-width);
     min-height: 44px;
     white-space: nowrap;
   }

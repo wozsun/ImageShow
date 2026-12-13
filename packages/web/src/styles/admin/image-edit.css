@@ -48,6 +48,73 @@
 .image-editor-common-panel {
   flex: 0 0 auto;
 }
+.image-tag-removal > header > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+.image-tag-removal > header > div > p {
+  margin: 0;
+}
+.image-tag-removal .operation-body {
+  position: relative;
+  padding: 16px 20px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.image-tag-removal .operation-body p {
+  margin: 0;
+  color: var(--admin-color-text-secondary);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.image-tag-removal-options {
+  max-height: min(320px, 40dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--admin-color-border-default);
+  border-radius: var(--admin-radius-control);
+}
+.image-tag-removal-options p {
+  padding: 16px;
+  text-align: center;
+}
+.image-tag-removal .operation-body label:has(input[type="checkbox"]) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.image-tag-removal-options label:hover {
+  background: var(--admin-color-control-surface-hover);
+}
+.image-tag-removal-options label:has(:checked) {
+  background: var(--admin-color-control-surface-selected);
+}
+.image-tag-removal-options input {
+  margin: 0;
+  accent-color: var(--admin-color-action-primary);
+}
+.image-tag-removal-options small {
+  color: var(--admin-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.image-tag-removal-options span small {
+  margin-inline-start: 8px;
+}
+/* 按全选时的数字位数预留换行高度，避免窄屏勾选时弹窗跳动。 */
+.image-tag-removal-summary {
+  display: grid;
+  font-variant-numeric: tabular-nums;
+}
+.image-tag-removal-summary > span {
+  grid-area: 1 / 1;
+}
+.image-tag-removal-summary > [aria-hidden="true"] {
+  visibility: hidden;
+}
 .image-editor-trash-error {
   margin: 0;
   padding: 9px 10px;
@@ -207,9 +274,6 @@
     min-height: 44px;
     padding-inline: 8px;
   }
-  .image-editor-header-actions {
-    gap: 4px;
-  }
   .image-editor-restore-button > .app-icon {
     display: none;
   }
@@ -224,7 +288,7 @@
       width: 44px;
     }
     .is-mobile-fullscreen > .image-editor-modal > header h2 {
-      font-size: 17px;
+      font-size: clamp(16px, 5vw, 17px);
     }
   }
   .image-editor-modal > header {

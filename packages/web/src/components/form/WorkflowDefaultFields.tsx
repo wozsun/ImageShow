@@ -1,4 +1,5 @@
 import { WorkflowAttributeActions } from "./WorkflowAttributeActions.js";
+import type { SplitActionItem } from "../actions/SplitActionButton.js";
 import type { PrepareImageAttributeClear } from "../../lib/image-draft.js";
 import { NamedSlugInput } from "./NamedSlugInput.js";
 import { SelectMenu } from "./SelectMenu.js";
@@ -28,6 +29,7 @@ export function WorkflowDefaultFields({
   ariaLabels,
   changed = {},
   applyDisabled = false,
+  additionalAction,
   onApply,
   onPrepareClear,
   clearScope,
@@ -54,6 +56,7 @@ export function WorkflowDefaultFields({
   ariaLabels: Record<WorkflowDefaultField, string>;
   changed?: Partial<Record<WorkflowDefaultField, boolean>>;
   applyDisabled?: boolean;
+  additionalAction?: SplitActionItem;
   onApply: () => void;
   onPrepareClear: PrepareImageAttributeClear;
   clearScope: string;
@@ -109,6 +112,7 @@ export function WorkflowDefaultFields({
         key={clearScope}
         disabled={applyDisabled}
         scopeLabel={clearScopeLabel}
+        additionalAction={additionalAction}
         onApply={onApply}
         onPrepareClear={onPrepareClear}
       />
