@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
-import { API as TypeScriptAPI } from "typescript/unstable/sync";
-import { isStringLiteralLikeNode, isTemplateLiteralLikeNode } from "typescript/unstable/ast/is";
+import { API as TypeScriptAPI } from "typescript/sync";
+import { isStringLiteralLikeNode, isTemplateLiteralLikeNode } from "typescript/ast/is";
 
 const workspaceRoot = path.resolve(import.meta.dirname, "../../..");
 const webRoot = path.join(workspaceRoot, "packages/web");
@@ -222,7 +222,7 @@ const colorSources = new Map(sources);
 const typeScriptApi = new TypeScriptAPI({ cwd: workspaceRoot });
 let typeScriptSnapshot;
 try {
-  typeScriptSnapshot = typeScriptApi.updateSnapshot({
+  typeScriptSnapshot = typeScriptApi.createSnapshot({
     openProjects: [path.join(webRoot, "tsconfig.check.json")]
   });
   const programs = typeScriptSnapshot.getProjects().map((project) => project.program);

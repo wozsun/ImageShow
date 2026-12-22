@@ -7,6 +7,7 @@ import type { ShowImage } from "../show-layout.js";
 import {
   ShowPixiCard,
   ShowPixiPerspectiveCoordinator,
+  showPixiCardSizeProgress,
   showPixiTextureLod
 } from "./show-pixi-card.js";
 import {
@@ -43,6 +44,7 @@ type FloatCardState = {
   /** Displayed displacement from the slot, easing back to zero. */
   offsetX: number;
   offsetY: number;
+  settleReason: "layout" | "release";
   /** Displayed y while hover or focus holds the card in place. */
   heldY: number | null;
   drift: number;
@@ -131,8 +133,8 @@ const floatEntryMargin = 16;
 // pinch steps and Ctrl + wheel steps keep the same minimum interval.
 const floatPinchStepRatio = 1.15;
 const floatSizeStepIntervalMs = 140;
-const floatSettleMs = 650;
-const floatSettleSpeed = 480;
+const floatReleaseResponseMs = 300;
+const floatReleaseMaxPixelsPerSecond = 1_200;
 const floatSpawnIntervalMs = 100;
 
 function floatSizeFactor(serial: number) {
@@ -451,7 +453,7 @@ export class ShowPixiFloatScene implements ShowPixiSceneController {
     const next = clampShowFloatSizeIndex(index);
     if (next === this.#sizeIndex) return;
     this.#sizeIndex = next;
-    this.#reflow();
+    this.#relayout("sweep");
   }
 
   setSpeed(speed: number) {
@@ -482,8 +484,7 @@ export class ShowPixiFloatScene implements ShowPixiSceneController {
     // since a mobile toolbar showing or hiding changes it by about a tenth.
     const widthMoved = Math.abs(this.#width / this.#seatedWidth - 1) > 0.1;
     const heightMoved = Math.abs(this.#height / this.#seatedHeight - 1) > 0.25;
-    if (widthMoved || heightMoved) this.#reflow();
-    else this.#relayout();
+    this.#relayout(widthMoved || heightMoved ? "sweep" : "nearest");
   }
 
   setImages(images: readonly ShowImage[], dataKey: string, order: PublicImageOrder, hasMore: boolean) {
@@ -655,6 +656,7 @@ export class ShowPixiFloatScene implements ShowPixiSceneController {
       if (held && state.heldY === null) state.heldY = this.#shownY(state);
       if (!held && state.heldY !== null) {
         state.offsetY = state.heldY - state.y;
+        state.settleReason = "release";
         state.heldY = null;
       }
       if (distance) {
@@ -664,7 +666,11 @@ export class ShowPixiFloatScene implements ShowPixiSceneController {
           state.rotationPhase += state.rotationRate * elapsed;
         }
       }
-      if (!held && !manualMovement) this.#settleOffset(state, elapsed);
+      // Scrolling moves the whole stream. Layout offsets still follow the
+      // resize animation, while a released card yields to the gesture.
+      if (!held && (state.settleReason === "layout" || !manualMovement)) {
+        this.#settleOffset(state, elapsed);
+      }
       this.#straightenHoveredCard(state, elapsed);
       this.#applyCardTransform(state);
       state.card.update(elapsed, true);
@@ -1067,24 +1073,17 @@ export class ShowPixiFloatScene implements ShowPixiSceneController {
     nearLimit: number,
     neighbors: readonly FloatSlotBounds[]
   ) {
-    const image = state.card.image;
-    if (!image) return null;
-    const shownX = state.x + state.offsetX;
-    const shownY = this.#shownY(state);
     const slot = this.#openSlot(
-      this.#cardGeometry(state, image),
+      this.#targetGeometry(state),
       floor,
       nearLimit,
       -1,
       false,
       neighbors,
-      shownX
+      state.x + state.offsetX
     );
     if (!slot) return null;
-    state.x = slot.x;
-    state.y = slot.y;
-    state.offsetX = shownX - slot.x;
-    state.offsetY = shownY - slot.y;
+    this.#moveToSlot(state, slot);
     return state;
   }
 
@@ -1141,72 +1140,59 @@ export class ShowPixiFloatScene implements ShowPixiSceneController {
     return best;
   }
 
-  /**
-   * Re-seat the band after the card size or the viewport changed markedly:
-   * cards keep their order down the band and move to nearby openings at the
-   * current size. Held cards stay where they are shown.
-   */
-  #reflow() {
-    const reseat: FloatCardState[] = [];
+  #relayout(strategy: "sweep" | "nearest") {
+    const movable: FloatCardState[] = [];
+    const held: FloatSlotBounds[] = [];
     for (const state of this.#cards) {
-      if (state.retiring) continue;
-      this.#retargetCard(state);
-      if (!state.card.isInteractionActive) {
-        reseat.push(state);
-        continue;
+      if (state.retiring || !state.card.image) continue;
+      this.#retargetCard(state, state.card.image);
+      if (state.card.isInteractionActive) {
+        this.#moveToSlot(state, { x: state.x + state.offsetX, y: this.#shownY(state) });
+        held.push(this.#slotOf(state));
+      } else {
+        movable.push(state);
       }
-      state.x += state.offsetX;
-      state.y = this.#shownY(state);
-      state.offsetX = 0;
-      state.offsetY = 0;
     }
-    reseat.sort((left, right) => this.#shownY(left) - this.#shownY(right));
-    this.#seatedWidth = this.#width;
-    this.#seatedHeight = this.#height;
-    this.#fillStream(0, reseat);
+    if (strategy === "sweep") {
+      // Only a full sweep resets the reference for cumulative viewport changes.
+      this.#seatedWidth = this.#width;
+      this.#seatedHeight = this.#height;
+      movable.sort((left, right) => this.#shownY(left) - this.#shownY(right));
+      this.#fillStream(0, movable);
+    } else {
+      this.#placeNearby(movable, held);
+      this.#fillStream(0);
+    }
     this.#refreshTexturePrefetches();
     this.#layoutRevision += 1;
   }
 
-  /**
-   * Adjust the band after a small viewport change. Each card keeps its
-   * displayed position and eases into the nearest slot that keeps the spacing
-   * rules; cards without one fade out, and openings are refilled.
-   */
-  #relayout() {
+  #placeNearby(movable: FloatCardState[], placed: FloatSlotBounds[]) {
     const top = -this.#streamBuffer();
     const bottom = this.#height + this.#streamBuffer();
     const centerY = this.#height / 2;
-    const placed: FloatSlotBounds[] = [];
-    // Held cards stay where they are shown; the rest are re-seated outward
-    // from the middle of the viewport, so any cards that no longer fit are
-    // the ones farthest from view.
-    const ordered = this.#cards
-      .filter((state) => !state.retiring)
-      .sort((left, right) =>
-        Number(right.card.isInteractionActive) - Number(left.card.isInteractionActive)
-        || Math.abs(this.#shownY(left) - centerY) - Math.abs(this.#shownY(right) - centerY));
-    for (const state of ordered) {
-      const shownX = state.x + state.offsetX;
-      const shownY = this.#shownY(state);
-      const geometry = this.#retargetCard(state);
-      if (!geometry) continue;
-      const slot = state.card.isInteractionActive
-        ? { x: shownX, y: shownY }
-        : this.#nearestSlot(geometry, { x: state.x, y: state.y }, placed, top, bottom);
+    // Work outward so cards farthest from view give way first.
+    movable.sort((left, right) =>
+      Math.abs(this.#shownY(left) - centerY) - Math.abs(this.#shownY(right) - centerY));
+    for (const state of movable) {
+      const slot = this.#nearestSlot(this.#targetGeometry(state), state, placed, top, bottom);
       if (!slot) {
         this.#retire(state);
         continue;
       }
-      state.x = slot.x;
-      state.y = slot.y;
-      state.offsetX = shownX - slot.x;
-      state.offsetY = shownY - slot.y;
+      this.#moveToSlot(state, slot);
       placed.push(this.#slotOf(state));
     }
-    this.#fillStream(0);
-    this.#refreshTexturePrefetches();
-    this.#layoutRevision += 1;
+  }
+
+  #moveToSlot(state: FloatCardState, slot: { x: number; y: number }) {
+    // Start from the displayed position even if the previous move is unfinished.
+    state.offsetX = state.x + state.offsetX - slot.x;
+    state.offsetY = this.#shownY(state) - slot.y;
+    state.x = slot.x;
+    state.y = slot.y;
+    state.settleReason = "layout";
+    if (!state.card.isInteractionActive) state.heldY = null;
   }
 
   #nearestSlot(
@@ -1266,20 +1252,18 @@ export class ShowPixiFloatScene implements ShowPixiSceneController {
   }
 
   /** Apply the current card size, and any updated image, to a card. */
-  #retargetCard(state: FloatCardState, image = state.card.image) {
-    if (!image) return null;
-    const geometry = this.#cardGeometry(state, image);
-    state.drift = geometry.drift;
+  #retargetCard(state: FloatCardState, image: ShowImage) {
+    const { width, height } = this.#cardSize(imageRatio(image), state.sizeFactor);
+    state.drift = Math.min(16, width * state.driftFactor);
     state.card.assign(
       state.card.key,
       image,
-      geometry.width,
-      geometry.height,
+      width,
+      height,
       state.card.baseRotation,
       true,
-      geometry.width
+      width
     );
-    return geometry;
   }
 
   #addCard(
@@ -1305,6 +1289,7 @@ export class ShowPixiFloatScene implements ShowPixiSceneController {
       y,
       offsetX: 0,
       offsetY: 0,
+      settleReason: "layout",
       heldY: null,
       drift: geometry.drift,
       driftFactor: this.#driftFactor(serial),
@@ -1368,13 +1353,12 @@ export class ShowPixiFloatScene implements ShowPixiSceneController {
     };
   }
 
-  #cardGeometry(state: FloatCardState, image: ShowImage): FloatCardGeometry {
-    const { width, height } = this.#cardSize(imageRatio(image), state.sizeFactor);
+  #targetGeometry(state: FloatCardState): FloatCardGeometry {
     return {
-      width,
-      height,
+      width: state.card.targetWidth,
+      height: state.card.targetHeight,
       rotation: state.card.baseRotation,
-      drift: Math.min(16, width * state.driftFactor)
+      drift: state.drift
     };
   }
 
@@ -1385,18 +1369,18 @@ export class ShowPixiFloatScene implements ShowPixiSceneController {
       state.offsetY = 0;
       return;
     }
-    const progress = 1 - Math.exp(-elapsed / floatSettleMs);
-    let stepX = state.offsetX * progress;
-    let stepY = state.offsetY * progress;
-    // A long hover leaves the slot far away; return at a bounded speed.
-    const length = Math.hypot(stepX, stepY);
-    const limit = (floatSettleSpeed * elapsed) / 1_000;
-    if (length > limit) {
-      stepX *= limit / length;
-      stepY *= limit / length;
+    // Layout shifts follow the card's resize curve. Only a card released
+    // after hover or focus needs a speed limit to catch up with the stream.
+    let progress: number;
+    if (state.settleReason === "layout") {
+      progress = showPixiCardSizeProgress(elapsed);
+    } else {
+      const distance = Math.hypot(state.offsetX, state.offsetY);
+      const limit = (floatReleaseMaxPixelsPerSecond * elapsed) / 1_000;
+      progress = Math.min(1 - Math.exp(-elapsed / floatReleaseResponseMs), limit / distance);
     }
-    state.offsetX -= stepX;
-    state.offsetY -= stepY;
+    state.offsetX *= 1 - progress;
+    state.offsetY *= 1 - progress;
     if (Math.abs(state.offsetX) < 0.1) state.offsetX = 0;
     if (Math.abs(state.offsetY) < 0.1) state.offsetY = 0;
   }

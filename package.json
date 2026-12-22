@@ -1,7 +1,7 @@
 {
   "name": "imageshow",
   "private": true,
-  "version": "6.10.3",
+  "version": "6.10.4",
   "type": "module",
   "workspaces": [
     "packages/*"
@@ -28,9 +28,9 @@
     "node": ">=26.10.0 <27"
   },
   "devDependencies": {
-    "knip": "^6.50.0",
+    "knip": "^6.57.0",
     "linkedom": "^0.18.15",
-    "tsx": "^4.23.15",
+    "tsx": "^4.23.16",
     "yaml": "^2.9.1"
   }
 }

@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { extname, relative, resolve } from "node:path";
 import { parse as parseYaml } from "yaml";
-import { API as TypeScriptAPI } from "typescript/unstable/sync";
+import { API as TypeScriptAPI } from "typescript/sync";
 import {
   isCallExpression,
   isExportDeclaration,
   isImportDeclaration,
   isImportExpression,
   isStringLiteralLikeNode
-} from "typescript/unstable/ast/is";
+} from "typescript/ast/is";
 import { appConfig } from "../../../packages/shared/src/app-config.ts";
 import { runtimeConfigDefaults } from "../../../packages/server/src/config/runtime-config.ts";
 
@@ -46,7 +46,7 @@ const moduleSpecifiersByFile = new Map();
 const typeScriptApi = new TypeScriptAPI({ cwd: workspaceRoot });
 let typeScriptSnapshot;
 try {
-  typeScriptSnapshot = typeScriptApi.updateSnapshot({
+  typeScriptSnapshot = typeScriptApi.createSnapshot({
     openProjects: [
       resolve(workspaceRoot, "packages/shared/tsconfig.json"),
       resolve(workspaceRoot, "packages/server/tsconfig.check.json"),

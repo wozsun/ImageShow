@@ -119,6 +119,10 @@ export function showPixiTextureLod(
   };
 }
 
+export function showPixiCardSizeProgress(elapsedMs: number) {
+  return 1 - Math.exp(-Math.max(0, elapsedMs) / 220);
+}
+
 export class ShowPixiCard {
   readonly root = new Container();
   readonly visual = new Container();
@@ -414,7 +418,7 @@ export class ShowPixiCard {
 
   update(elapsedMs: number, smoothSize = false) {
     if (smoothSize) {
-      const progress = 1 - Math.exp(-Math.max(0, elapsedMs) / 180);
+      const progress = showPixiCardSizeProgress(elapsedMs);
       this.width += (this.targetWidth - this.width) * progress;
       this.height += (this.targetHeight - this.height) * progress;
       if (Math.abs(this.targetWidth - this.width) < 0.02) {

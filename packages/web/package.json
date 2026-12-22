@@ -10,26 +10,26 @@
   },
   "dependencies": {
     "@imageshow/shared": "file:../shared",
-    "@tanstack/react-query": "^5.108.6",
-    "@tanstack/react-table": "^9.3.1",
-    "altcha": "^3.8.0",
+    "@tanstack/react-query": "^5.108.9",
+    "@tanstack/react-table": "^9.3.5",
+    "altcha": "^3.9.1",
     "d3-scale": "^4.0.3",
     "d3-shape": "^3.2.1",
     "pinyin-pro": "^3.29.5",
-    "pixi.js": "^8.23.0",
+    "pixi.js": "^8.24.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-router": "^8.5.3"
+    "react-router": "^8.5.5"
   },
   "devDependencies": {
     "@types/d3-scale": "^4.0.9",
     "@types/d3-shape": "^3.2.0",
-    "@types/node": "^26.6.11",
-    "@types/react": "^19.3.3",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "remixicon": "^4.9.1",
-    "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
   }
 }
